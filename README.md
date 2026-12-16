@@ -5,6 +5,10 @@ framework for evolving neural controllers for swarms of robots. It keeps the sam
 experiment files, component names and output folder layout. It runs faster than the
 Java version because it simulates many worlds at once and evaluates them on all cores.
 
+**Documentation:** the full user manual is in [`docs/`](docs/index.md): installation, a
+step-by-step tutorial, the experiment file format, every component and parameter, 3D
+worlds, the Python API and how to add your own tasks.
+
 ## Install
 
 ```bash
@@ -24,6 +28,7 @@ pybotevolver view runs/forage --save forage.gif
 pybotevolver posteval runs/forage --samples 100
 pybotevolver info examples/forage.conf        # sensors, actuators, genome length
 pybotevolver bench examples/forage.conf       # simulation speed on one core
+pybotevolver convert examples/forage.conf forage.yaml
 ```
 
 Any subcommand accepts `--set "--section key=value"` to override part of the experiment, for

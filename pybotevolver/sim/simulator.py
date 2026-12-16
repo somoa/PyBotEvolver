@@ -6,7 +6,7 @@ from typing import Callable, List, Optional, Sequence
 import numpy as np
 
 from ..config import Config
-from ..registry import lookup
+from ..registry import lookup, load_plugins, _ensure_loaded
 from .collisions import handle_collisions
 from .kernels import seed_kernels
 from .robots import create_robot
@@ -25,6 +25,8 @@ class Simulator:
                  noise_seed: Optional[int] = None, steps: Optional[int] = None):
         from ..controllers.controllers import create_controller
         self.config = config
+        _ensure_loaded()
+        load_plugins(config)
         sim_args = config.get("--simulator")
         dt = sim_args.float("timedelta", 0.1) if sim_args is not None else 0.1
         seeds = list(seeds)

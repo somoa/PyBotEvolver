@@ -287,6 +287,35 @@ class Config:
     def copy(self) -> "Config":
         return copy.deepcopy(self)
 
+    def to_dict(self) -> Dict[str, Any]:
+        """Plain nested dict in the YAML layout (section names without dashes, numbers as numbers)."""
+        def scalar(v: str) -> Any:
+            if v == "":
+                return 1  # a bare flag
+            for cast in (int, float):
+                try:
+                    return cast(v)
+                except ValueError:
+                    pass
+            if "," in v:
+                parts = [scalar(x) for x in v.split(",") if x.strip()]
+                if all(isinstance(x, (int, float)) for x in parts):
+                    return parts
+            return v
+
+        def convert(d: Dict[str, Any]) -> Dict[str, Any]:
+            return {k: convert(v) if isinstance(v, dict) else scalar(v) for k, v in d.items()}
+
+        out: Dict[str, Any] = {}
+        for k, a in self.sections.items():
+            name = k.lstrip("-")
+            d = a.to_dict()
+            if len(d) == 1 and list(d.values())[0] == "" and "=" not in a.raw:
+                out[name] = scalar(list(d.keys())[0])  # plain value such as --output runs/x
+            else:
+                out[name] = convert(d)
+        return out
+
     def to_conf(self) -> str:
         out = []
         for k, v in self.sections.items():
@@ -385,9 +414,8 @@ def load_config(path: str, extra: Optional[str] = None) -> Config:
             text += "\n" + extra
         cfg = parse_conf_string(text, source=path)
         extra = None
-    if extra:
-        for k, v in parse_conf_string(extra).sections.items():
-            cfg.sections[k] = v
+    if extra:  # apply legacy-syntax overrides (including '+key=value' merges) to YAML/JSON configs
+        cfg = parse_conf_string(cfg.to_conf() + "\n" + extra, source=path)
     return cfg
 
 

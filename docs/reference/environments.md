@@ -1,0 +1,127 @@
+# Environments
+
+The environment builds the world of each sample (nests, prey, walls, obstacles), places
+the robots, updates the task's objects every step and keeps the statistics that fitness
+functions use.
+
+## Parameters common to all environments
+
+| Key | Default | Meaning |
+|---|---|---|
+| `steps` | 100 | Steps per sample (× `timedelta`, 0.1 s by default) |
+| `width`, `height` | 4, 4 | Size of the arena, used by `arena` and `PositionNNInput` |
+| `arena` | off | Surround the arena with four walls |
+| `wallthickness` | 0.05 | Thickness of the `arena` walls |
+| `walls` | | Extra walls as `cx,cy,w,h` groups separated by `;` or `|`, e.g. `walls=(0,1,2,0.1;0,-1,2,0.1)` |
+
+Every sample starts from a random configuration drawn from its seed, so the same seed always
+gives the same world.
+
+## 2D environments
+
+### EmptyEnvironment
+
+Nothing but the robots (plus any `walls` or `arena`). Use it for aggregation, flocking
+or wall-following tasks.
+
+### RoundForageEnvironment
+
+A nest at the centre and prey scattered in a ring around it. A prey dropped inside the
+nest is counted (statistic `foraged`) and reappears at a random place in the ring.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `nestlimit` | 0.5 | Nest radius |
+| `foragelimit` | 2.0 | Outer radius of the ring where prey appear |
+| `forbiddenarea` | 5.0 | Distance beyond which `SimpleForagingEvaluationFunction` penalises robots |
+| `numberofpreys` | 20 | Number of prey |
+| `densityofpreys` | | Prey per m² of the forage area, instead of `numberofpreys` |
+
+With `numberofpreys=0` it is the classic "go to the nest" arena.
+
+### TwoNestForageEnvironment
+
+Two nests on the x axis, one for team 1 (left) and one for team 2 (right), with food
+around them. Food delivered to a nest disappears and is counted in `foraged_a` or
+`foraged_b`. A robot that collides drops its food, which reappears somewhere else.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `nestdistance` | 2.0 | Distance between the nest centres |
+| `nestlimit` | 0.5 | Nest radius |
+| `foragelimit` | 2.0 | Food appears within this radius of the centre, outside the nests |
+| `amountfood` | 20 | Number of food items |
+| `densityoffood` | | Food per m², instead of `amountfood` |
+
+### GroupedPreyEnvironment
+
+All prey sit together in one spot at some distance from the nest. A prey brought to the
+nest is counted and goes back to the spot.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `nestlimit` | 0.5 | Nest radius |
+| `amountoffood` | 10 | Number of prey |
+| `preymindistance`, `preymaxdistance` | 3, 5 | Distance range of the prey spot from the nest |
+| `preyangle` | random | Fixed direction of the spot, in radians |
+| `preyincreasedistance` | off | Sample *k* of `totalsamples` puts the spot progressively farther away |
+| `totalsamples` | 5 | Used with `preyincreasedistance` |
+| `redeployprey` | off | When every prey has been collected, move the spot and start again |
+| `redeploycounter` | 0 | With `redeployprey`, how many deliveries before prey stop returning to the spot |
+| `forbiddenarea` | 5 | Half the arena size |
+
+### DoubleLightPoleEnvironment
+
+Two light poles for phototaxis tasks (use `LightTypeSensor`).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `widthpole`, `heightpole` | −1, 0 | Position of the first pole |
+| `lightpoledistance` | 2.0 | Distance from the first pole to the second, along x |
+| `lightpoleradius` | 0.1 | Pole radius |
+
+## 3D environments
+
+3D environments have a floor (z = 0), a ceiling, a cylindrical boundary and optional
+floating spherical obstacles. Use them with `MultirotorRobot`. See [3D worlds](../3d.md)
+for a guide.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `ceiling` | 3.0 | Height of the ceiling |
+| `numberofobstacles` | 0 | Floating spherical obstacles, placed at random |
+| `obstacleradius` | 0.2 | Smallest obstacle radius |
+| `obstaclemaxradius` | = obstacleradius | Largest obstacle radius |
+| `boundary` | depends | Radius of the cylinder robots cannot leave |
+
+### AerialForageEnvironment
+
+Prey float in the air around a nest sphere at the centre. Robots start inside the nest.
+A prey released inside the nest is counted (`foraged`) and reappears elsewhere, never
+inside an obstacle. Alias `Forage3DEnvironment`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `nestlimit` | 0.5 | Nest sphere radius |
+| `nestheight` | ceiling / 2 | Height of the nest centre |
+| `foragelimit` | 2.5 | Prey appear within this horizontal distance of the centre |
+| `numberofpreys` | 20 | Number of prey |
+| `preyminheight`, `preymaxheight` | 0.3, ceiling − 0.3 | Height range of the prey |
+| `startspread` | 0.8 × nestlimit | How far from the nest centre robots start |
+| `boundary` | foragelimit + 0.5 | |
+
+### Navigation3DEnvironment
+
+Robots start at one end (x = −length/2) and must fly through a field of obstacles to a
+target sphere at the other end, at a random height and sideways offset. The target is a
+nest, so `NestSensor` senses it. The statistic `reached` counts robot-steps spent
+inside it. Alias `ObstacleField3DEnvironment`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `length` | 6 | Length of the course |
+| `targetradius` | 0.4 | Target sphere radius |
+| `lateralrange` | 1.0 | Largest sideways offset of the target |
+| `numberofobstacles` | 12 | |
+| `obstacleradius`, `obstaclemaxradius` | 0.25, 0.45 | |
+| `boundary` | length / 2 + 1 | |

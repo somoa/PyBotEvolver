@@ -57,3 +57,56 @@ def _ensure_loaded() -> None:
     from .sim import sensors, actuators, environments, robots, sim3d  # noqa: F401
     from .controllers import networks, nn_io, controllers  # noqa: F401
     from .evolution import evaluation, population, evolution, executor  # noqa: F401
+
+
+_plugins_loaded: set = set()
+
+
+def plugin_entries(config) -> list:
+    section = config.get("--plugins") if hasattr(config, "get") else None
+    if section is None:
+        return []
+    raw = getattr(section, "raw", None) or section.to_string()
+    return [e.strip() for e in raw.replace(";", ",").split(",") if e.strip() and "=" not in e]
+
+
+def resolve_plugin_path(entry: str, base: str) -> str:
+    import os
+    if os.path.isabs(entry):
+        return entry
+    for p in (os.path.join(base, entry), os.path.abspath(entry)):
+        if os.path.exists(p):
+            return os.path.abspath(p)
+    return os.path.join(base, entry)
+
+
+def load_plugins(config) -> None:
+    """Import the user modules named in the ``--plugins`` section so that the
+    components they register can be used in the experiment.
+
+    Entries are comma separated module names (``mytasks.sensors``) or paths to ``.py``
+    files, relative to the experiment file's folder or the current folder.
+    """
+    import importlib
+    import importlib.util
+    import os
+    import sys
+
+    base = os.path.dirname(os.path.abspath(config.source)) if getattr(config, "source", None) else os.getcwd()
+    for entry in plugin_entries(config):
+        if entry in _plugins_loaded:
+            continue
+        if entry.endswith(".py"):
+            path = resolve_plugin_path(entry, base)
+            name = "pybotevolver_plugin_" + os.path.splitext(os.path.basename(path))[0]
+            spec = importlib.util.spec_from_file_location(name, path)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"Cannot load plugin {entry}")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module
+            spec.loader.exec_module(module)
+        else:
+            if base not in sys.path:
+                sys.path.insert(0, base)
+            importlib.import_module(entry)
+        _plugins_loaded.add(entry)

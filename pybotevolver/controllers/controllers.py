@@ -107,7 +107,7 @@ class NeuralNetworkController(Controller):
 
 
 def create_controller(world, robot, args: Optional[Args]) -> Controller:
-    if args is None:
-        return DummyController(world, robot, Args())
+    if args is None:  # no --controllers section: a CTRNN wired to every sensor and actuator
+        return NeuralNetworkController(world, robot, Args())
     cls = lookup("controller", args.classname() or "NeuralNetworkController")
     return cls(world, robot, args)

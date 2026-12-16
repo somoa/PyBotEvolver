@@ -70,3 +70,13 @@ def test_java_evolved_controller_performs_as_in_java(data):
     w = np.array([float(x) for x in open(data("java_gotonest_best_weights.txt")).read().split(",") if x.strip()])
     f = post_evaluate(cfg, w, samples=100, workers=2)
     assert abs(f.mean() - 712.9) < 25
+
+
+def test_plugins_and_default_controller(example, tmp_path):
+    cfg = load_config(example("custom_task.conf"), "--population +size=8,samples=1,generations=2")
+    cfg["--output"] = str(tmp_path / "run")
+    cfg.sections.pop("--controllers", None)  # no --controllers: a CTRNN wired to everything
+    pop = evolve(cfg, quiet=True)
+    assert pop.genomes.shape[1] == genome_length(cfg) > 0
+    saved = load_config(str(tmp_path / "run" / "_showbest_current.conf"))
+    assert os.path.isabs(saved["--plugins"].raw)

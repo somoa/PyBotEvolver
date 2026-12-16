@@ -5,6 +5,7 @@
     pybotevolver posteval experiment.conf | output_folder [--samples 100]
     pybotevolver info     experiment.conf
     pybotevolver bench    experiment.conf [--worlds 200]
+    pybotevolver convert  experiment.conf experiment.yaml
 """
 from __future__ import annotations
 
@@ -93,7 +94,7 @@ def cmd_info(a):
     cfg = _resolve(a.config, a.extra)
     sim = make_simulator(cfg, steps=1)
     r = sim.robot
-    print(f"Environment : {type(sim.environment).__name__} ({sim.world.steps} steps)")
+    print(f"Environment : {type(sim.environment).__name__} ({cfg['--environment'].int('steps', 100)} steps)")
     print(f"Robots      : {type(r).__name__} x {sim.world.N}")
     for s in r.sensors:
         print(f"  sensor    : {type(s).__name__} id={s.id} values={s.n_values}")
@@ -122,10 +123,26 @@ def cmd_bench(a):
           f"({dt / a.worlds * 1000:.2f} ms per world, {a.worlds * steps / dt:,.0f} world-steps/s)")
 
 
+def cmd_convert(a):
+    cfg = _resolve(a.config, a.extra)
+    data = cfg.to_dict()
+    if a.out.endswith(".json"):
+        import json
+        text = json.dumps(data, indent=2)
+    elif a.out.endswith((".yaml", ".yml")):
+        import yaml
+        text = yaml.safe_dump(data, sort_keys=False, default_flow_style=None)
+    else:
+        text = cfg.to_conf()
+    with open(a.out, "w") as f:
+        f.write(text)
+    print(f"Wrote {a.out}")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
-    if argv and argv[0] not in ("evolve", "view", "posteval", "info", "bench", "-h", "--help"):
+    if argv and argv[0] not in ("evolve", "view", "posteval", "info", "bench", "convert", "-h", "--help"):
         argv = ["evolve"] + argv
     p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -168,6 +185,11 @@ def main(argv=None):
     common(b)
     b.add_argument("--worlds", type=int, default=200)
     b.set_defaults(fn=cmd_bench)
+
+    c = sub.add_parser("convert", help="write an experiment as .yaml, .json or .conf")
+    common(c)
+    c.add_argument("out", help="output file; the extension picks the format")
+    c.set_defaults(fn=cmd_convert)
 
     a = p.parse_args(argv)
     a.fn(a)

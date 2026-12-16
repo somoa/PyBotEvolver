@@ -59,3 +59,19 @@ def test_legacy_class_names():
     assert lookup("network", "evolutionaryrobotics.neuralnetworks.MulitlayerPerceptron").__name__ == \
         "MultilayerPerceptron"
     assert lookup("nninput", "PreyCarriedNNInput", default="SensorNNInput").__name__ == "SensorNNInput"
+
+
+def test_convert_to_yaml_dict_roundtrip(example):
+    from pybotevolver.evolution.evolution import genome_length
+    c = load_config(example("aerial_forage.conf"))
+    d = c.to_dict()
+    assert d["output"] == "runs/aerial_forage"
+    assert d["robots"]["sensors"]["NestSensor_2"]["elevations"] == [-50, 0, 50]
+    again = config_from_dict(d)
+    assert genome_length(again) == genome_length(c)
+
+
+def test_yaml_set_merges(example):
+    c = load_config(example("go_to_nest.yaml"), "--population +generations=7")
+    assert c["--population"].int("generations") == 7
+    assert c["--population"].int("size") == 100

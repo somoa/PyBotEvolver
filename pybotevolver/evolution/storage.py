@@ -23,10 +23,21 @@ from ..config import Config
 class DiskStorage:
     def __init__(self, output: str, config: Config):
         self.output = output
-        self.config = config
+        self.config = config.copy()
+        self._absolute_plugins()
         os.makedirs(os.path.join(output, "populations"), exist_ok=True)
         os.makedirs(os.path.join(output, "show_best"), exist_ok=True)
         self.fitness_log = os.path.join(output, "_fitness.log")
+
+    def _absolute_plugins(self) -> None:
+        """Saved configurations live in another folder: store plugin files as absolute paths."""
+        from ..registry import plugin_entries, resolve_plugin_path
+        entries = plugin_entries(self.config)
+        if not entries:
+            return
+        base = os.path.dirname(os.path.abspath(self.config.source)) if self.config.source else os.getcwd()
+        fixed = [resolve_plugin_path(e, base) if e.endswith(".py") else e for e in entries]
+        self.config["--plugins"] = ",".join(fixed)
 
     def start(self, resume: bool = False) -> None:
         cfg = self.config.copy()
