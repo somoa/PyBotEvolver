@@ -31,6 +31,10 @@ class World:
         self.stopped = np.zeros(E, dtype=bool)
         # emulate JBotSim's approximate math (jafama sqrtQuick/expQuick) for Java-evolved controllers
         self.java_math = False
+        # 2 for planar worlds; 3D environments set 3 and use the *_z arrays below
+        self.dims = 2
+        self.ceiling = 0.0   # 3D: height of the ceiling (0 = none)
+        self.boundary = 0.0  # 3D: radius of the cylindrical boundary (0 = none)
 
         # robots (allocated by RobotSpec)
         self.N = 0
@@ -44,12 +48,15 @@ class World:
         self.body_color = np.zeros((E, 0, 3))
         self.carrying = np.zeros((E, 0), dtype=np.int64)
         self.robot_team = np.zeros((E, 0), dtype=np.int64)
+        self.robot_z = np.zeros((E, 0))
+        self.thrust = np.zeros((E, 0, 3))  # 3D robots: forward speed, yaw rate, climb rate
 
         # prey
         self.P = 0
         self.prey_pos = np.zeros((E, 0, 2))
         self.prey_active = np.zeros((E, 0), dtype=bool)
         self.prey_carrier = np.zeros((E, 0), dtype=np.int64)
+        self.prey_z = np.zeros((E, 0))
         self.prey_radius = 0.025
         self.prey_mass = 1.0
 
@@ -57,6 +64,11 @@ class World:
         self.nest_pos = np.zeros((E, 0, 2))
         self.nest_radius = np.zeros((E, 0))
         self.nest_team = np.zeros((0,), dtype=np.int64)
+        self.nest_z = np.zeros((E, 0))
+
+        # 3D spherical obstacles [x, y, z, radius]
+        self.obstacles = np.zeros((E, 0, 4))
+        self.obstacle_active = np.zeros((E, 0), dtype=bool)
 
         # light poles
         self.light_pos = np.zeros((E, 0, 2))
@@ -85,6 +97,8 @@ class World:
         self.body_color = np.zeros((E, n, 3))
         self.carrying = -np.ones((E, n), dtype=np.int64)
         self.robot_team = np.ones((E, n), dtype=np.int64)
+        self.robot_z = np.full((E, n), radius)
+        self.thrust = np.zeros((E, n, 3))
 
     def allocate_prey(self, n: int, radius: float, mass: float = 1.0) -> None:
         E = self.E
@@ -94,8 +108,9 @@ class World:
         self.prey_pos = np.full((E, n, 2), FAR_AWAY)
         self.prey_active = np.zeros((E, n), dtype=bool)
         self.prey_carrier = -np.ones((E, n), dtype=np.int64)
+        self.prey_z = np.zeros((E, n))
 
-    def add_nests(self, positions: np.ndarray, radius, team: Optional[Sequence[int]] = None) -> None:
+    def add_nests(self, positions: np.ndarray, radius, team: Optional[Sequence[int]] = None, z=0.0) -> None:
         positions = np.broadcast_to(np.asarray(positions, dtype=float), (self.E,) + np.shape(positions)[-2:])
         k = positions.shape[1]
         radius = np.broadcast_to(np.asarray(radius, dtype=float), (self.E, k))
@@ -103,6 +118,17 @@ class World:
         self.nest_radius = np.concatenate([self.nest_radius, radius], axis=1)
         team = np.zeros(k, dtype=np.int64) if team is None else np.asarray(team, dtype=np.int64)
         self.nest_team = np.concatenate([self.nest_team, team])
+        self.nest_z = np.concatenate([self.nest_z, np.broadcast_to(np.asarray(z, dtype=float), (self.E, k))], axis=1)
+
+    def add_obstacles(self, spheres: np.ndarray) -> None:
+        """Add spherical obstacles given as (..., O, 4) arrays of [x, y, z, radius]."""
+        spheres = np.broadcast_to(np.asarray(spheres, dtype=float), (self.E,) + np.shape(spheres)[-2:])
+        self.obstacles = np.concatenate([self.obstacles, spheres], axis=1)
+        self.obstacle_active = np.concatenate([self.obstacle_active, np.ones(spheres.shape[:2], dtype=bool)], 1)
+
+    @property
+    def is3d(self) -> bool:
+        return self.dims == 3
 
     def add_lights(self, positions: np.ndarray, radius) -> None:
         positions = np.broadcast_to(np.asarray(positions, dtype=float), (self.E,) + np.shape(positions)[-2:])
@@ -156,6 +182,9 @@ class World:
         if self.P:
             from .kernels import sync_carried
             sync_carried(self.prey_pos, self.prey_carrier, self.robot_pos)
+            if self.dims == 3:
+                from .kernels3d import sync_carried_z
+                sync_carried_z(self.prey_z, self.prey_carrier, self.robot_z)
 
     def reset_stats(self) -> None:
         for k in self.stats:

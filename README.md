@@ -69,6 +69,29 @@ Output folders follow the Java layout: `_arguments.conf`, `_fitness.log`,
 Not ported: aquatic drones, Raspberry Pi and Thymio hardware code, Blender export, the
 configuration GUI and co-evolution.
 
+## 3D worlds
+
+A 3D environment turns the arena into a volume with a floor, a ceiling and a
+cylindrical boundary. It can also hold spherical obstacles. Robots fly with
+`MultirotorRobot`, and `MultirotorActuator` gives the network three outputs: forward
+speed, yaw rate and climb rate. The cone sensors (`NestSensor`, `PreySensor`,
+`RobotSensor`, `LightTypeSensor` and the new `ObstacleSensor`) become 3D cones. Each
+azimuth gets one cone per entry of `elevations=(-50,0,50)`. `AltitudeSensor` reports how
+close the robot is to the floor and the ceiling. Touching an obstacle, the floor, the
+ceiling or another robot counts as a collision.
+
+| Environment | Task | Example |
+|---|---|---|
+| `AerialForageEnvironment` | Collect prey floating in the air and release them inside a nest sphere (`ForagingEvaluationFunction`) | `examples/aerial_forage.conf` |
+| `Navigation3DEnvironment` | Cross a field of floating obstacles to a target sphere at a random height (`Navigation3DEvaluationFunction`) | `examples/navigation3d.conf` |
+
+Both share `ceiling`, `numberofobstacles`, `obstacleradius` and `obstaclemaxradius`.
+`pybotevolver view` draws 3D runs in a rotating 3D view.
+
+In a check run on the 8-core laptop, the aerial foraging swarm went from 0.8 prey in
+generation 0 to 9 prey by generation 50, at about 4 s per generation. The navigation
+robots learned to reach the target within 40 generations, at about 2.5 s per generation.
+
 ## How it is fast
 
 * **Batched worlds.** The simulator state is a set of arrays shaped

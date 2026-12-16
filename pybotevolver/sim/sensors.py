@@ -70,6 +70,15 @@ class ConeTypeSensor(Sensor):
         else:
             angles = np.radians([position])
         self.angles = np.asarray(angles, dtype=float)[:n]
+        # 3D worlds: every azimuth gets one cone per elevation (degrees, e.g. elevations=(-45,0,45))
+        self.elevations = np.radians(args.floats("elevations") or [0.0]) if world.dims == 3 else np.zeros(1)
+        if world.dims == 3:
+            k = len(self.elevations)
+            self.az3d = np.repeat(self.angles, k)
+            self.el3d = np.tile(self.elevations, len(self.angles))
+            n = len(self.az3d)
+            self.n_values = n
+            self.nn_values = n
         self.readings = np.zeros((E, world.N, n))
 
     def number_extra_parameters(self) -> int:
@@ -113,8 +122,18 @@ class ConeTypeSensor(Sensor):
                   & valid[:, :, None, :])
         return np.where(inside, (rng - dist[:, :, None, :]) / rng, 0.0)
 
+    def targets_z(self):
+        """3D: (z (E,T), radius (E,T) or None) of the targets returned by ``targets``."""
+        return np.zeros(self.targets()[0].shape[:2]), None
+
     def _max_light(self, targets: np.ndarray, valid: np.ndarray) -> None:
         w = self.world
+        if w.dims == 3:
+            from .kernels3d import cone3d_max
+            tz, trad = self.targets_z()
+            self.readings = cone3d_max(w.robot_pos, w.robot_z, w.robot_ori, w.robot_active, self.az3d, self.el3d,
+                                       self.range, self.cutoff, self.opening / 2.0, targets, tz, trad, valid)
+            return
         self.readings = light_max(w.robot_pos, w.robot_ori, w.robot_active, self.angles, self.range,
                                   self.cutoff, self.opening / 2.0, targets, valid, w.java_math)
 
@@ -137,12 +156,18 @@ class PreySensor(LightTypeSensor):
         w = self.world
         return w.prey_pos, w.prey_enabled
 
+    def targets_z(self):
+        return self.world.prey_z, None
+
 
 @register("sensor", "SimpleNestSensor")
 class NestSensor(LightTypeSensor):
     def targets(self):
         w = self.world
         return w.nest_pos, np.ones(w.nest_pos.shape[:2], dtype=bool)
+
+    def targets_z(self):
+        return self.world.nest_z, None
 
 
 @register("sensor")
@@ -157,6 +182,9 @@ class TeamNestSensor(LightTypeSensor):
         valid = w.nest_team[None, None, :] == team[:, :, None]  # (E,N,K)
         return w.nest_pos, valid
 
+    def targets_z(self):
+        return self.world.nest_z, None
+
 
 @register("sensor")
 class RobotSensor(LightTypeSensor):
@@ -164,6 +192,9 @@ class RobotSensor(LightTypeSensor):
         w = self.world
         valid = w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
         return w.robot_pos, valid
+
+    def targets_z(self):
+        return self.world.robot_z, None
 
 
 @register("sensor")
@@ -260,6 +291,8 @@ class InNestSensor(Sensor):
             self.readings = np.zeros((w.E, w.N, 1))
             return
         d = norm(w.robot_pos[:, :, None, :] - w.nest_pos[:, None, :, :], w.java_math)
+        if w.dims == 3:
+            d = np.sqrt(d ** 2 + (w.robot_z[:, :, None] - w.nest_z[:, None, :]) ** 2)
         self.readings = (d < w.nest_radius[:, None, :]).any(-1).astype(float)[..., None]
 
 
@@ -292,6 +325,8 @@ class NearRobotSensor(Sensor):
     def update(self) -> None:
         w = self.world
         d = norm(w.robot_pos[:, :, None, :] - w.robot_pos[:, None, :, :], w.java_math)
+        if w.dims == 3:
+            d = np.sqrt(d ** 2 + (w.robot_z[:, :, None] - w.robot_z[:, None, :]) ** 2)
         near = (d < self.range) & w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
         value = near.any(-1).astype(float)
         if self.turn_off:

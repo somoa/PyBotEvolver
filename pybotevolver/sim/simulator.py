@@ -64,7 +64,11 @@ class Simulator:
         self.robot.update_actuators()
         w.sync_carried_prey()
         self.environment.update()
-        handle_collisions(w, self.robot)
+        if w.dims == 3:
+            from .sim3d import handle_collisions_3d
+            handle_collisions_3d(w, self.robot)
+        else:
+            handle_collisions(w, self.robot)
         w.sync_carried_prey()
         for cb in self.callbacks:
             cb.update(self)

@@ -61,6 +61,13 @@ class PreyPickerActuator(Actuator):
 
     def apply(self) -> None:
         w = self.world
+        if w.dims == 3:
+            from .kernels3d import prey_picker3d
+            prey_picker3d(self.status, w.carrying, w.prey_carrier, w.prey_pos, w.prey_z, w.prey_active,
+                          w.robot_pos, w.robot_z, w.robot_active, w.thrust, float(w.robot_radius),
+                          float(self.max_pick_distance), bool(self.stop_robot), float(self.NOISESTDEV),
+                          self.num_drops)
+            return
         prey_picker_apply(self.status, w.carrying, w.prey_carrier, w.prey_pos, w.prey_active, w.robot_pos,
                           w.robot_ori, w.robot_active, w.wheel, float(w.robot_radius), float(w.prey_radius),
                           float(self.max_pick_distance), bool(self.stop_robot), float(self.NOISESTDEV),

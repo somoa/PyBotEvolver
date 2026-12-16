@@ -11,6 +11,8 @@ def view(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None
     import matplotlib
     if save:
         matplotlib.use("Agg")
+    if sim.world.dims == 3:
+        return view3d(sim, evaluation, interval_ms, save, world, steps_per_frame, title)
     import matplotlib.pyplot as plt
     from matplotlib.animation import FuncAnimation
     from matplotlib.patches import Circle, Rectangle
@@ -60,6 +62,102 @@ def view(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None
         fit = "" if evaluation is None else f"  fitness {float(np.asarray(evaluation.get_fitness())[world]):.3f}"
         info.set_text(f"step {w.time}/{w.steps}{fit}")
         return [prey_sc, heads, info] + robots
+
+    def update(_):
+        for _ in range(steps_per_frame):
+            if w.time < w.steps:
+                sim.step()
+        return draw()
+
+    frames = int(np.ceil(w.steps / steps_per_frame)) + 1
+    anim = FuncAnimation(fig, update, frames=frames, interval=interval_ms, blit=False, repeat=False)
+    if save:
+        if save.endswith(".gif"):
+            from matplotlib.animation import PillowWriter
+            anim.save(save, writer=PillowWriter(fps=max(1, 1000 // interval_ms)))
+        else:
+            anim.save(save, fps=max(1, 1000 // interval_ms))
+        plt.close(fig)
+    else:
+        plt.show()
+    return anim
+
+
+def _sphere(ax, c, r, color, alpha, res=14):
+    u, v = np.mgrid[0:2 * np.pi:complex(0, res * 2), 0:np.pi:complex(0, res)]
+    ax.plot_surface(c[0] + r * np.cos(u) * np.sin(v), c[1] + r * np.sin(u) * np.sin(v), c[2] + r * np.cos(v),
+                    color=color, alpha=alpha, linewidth=0, shade=True)
+
+
+def view3d(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None, world: int = 0,
+           steps_per_frame: int = 1, title: str = "", rotate: float = 0.15):
+    """3D replay: robots (red while carrying prey), prey, nest/target spheres and obstacles.
+    The camera turns slowly around the arena (``rotate`` degrees per frame)."""
+    import matplotlib.pyplot as plt
+    from matplotlib.animation import FuncAnimation
+
+    w = sim.world
+    env = sim.environment
+    fig = plt.figure(figsize=(8, 7))
+    ax = fig.add_subplot(projection="3d")
+    lim = max(w.boundary, getattr(env, "forage_limit", 0) or 0, 1.0)
+    ax.set_xlim(-lim, lim)
+    ax.set_ylim(-lim, lim)
+    top = w.ceiling if w.ceiling > 0 else 2 * lim
+    ax.set_zlim(0, top)
+    try:
+        ax.set_box_aspect((2 * lim, 2 * lim, top))
+    except Exception:  # pragma: no cover - old matplotlib
+        pass
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+    ax.set_zlabel("z")
+    ax.set_title(title)
+    # floor outline (boundary)
+    if w.boundary > 0:
+        a = np.linspace(0, 2 * np.pi, 120)
+        ax.plot(w.boundary * np.cos(a), w.boundary * np.sin(a), 0, color="#bbb", lw=1)
+    for k in range(w.nest_pos.shape[1]):
+        c = (*w.nest_pos[world, k], w.nest_z[world, k])
+        _sphere(ax, c, w.nest_radius[world, k], "#7fb069", 0.18)
+    for k in range(w.obstacles.shape[1]):
+        if w.obstacle_active[world, k] and w.obstacles[world, k, 3] > 0:
+            _sphere(ax, w.obstacles[world, k, :3], w.obstacles[world, k, 3], "#4a6fa5", 0.55)
+
+    prey_sc = ax.scatter([], [], [], s=18, c="#22aacc", depthshade=False)
+    robot_sc = ax.scatter([], [], [], s=70, c="#555", edgecolors="k", depthshade=False)
+    shadows = ax.scatter([], [], [], s=12, c="#cccccc", depthshade=False)
+    heads, = ax.plot([], [], [], "k-", lw=1.2)
+    info = ax.text2D(0.02, 0.97, "", transform=ax.transAxes, va="top", family="monospace")
+    azim = [ax.azim]
+
+    def draw():
+        if w.P:
+            pe = w.prey_active[world] & (w.prey_carrier[world] < 0)
+            p = w.prey_pos[world][pe]
+            prey_sc._offsets3d = (p[:, 0], p[:, 1], w.prey_z[world][pe])
+        act = w.robot_active[world]
+        rp = w.robot_pos[world][act]
+        rz = w.robot_z[world][act]
+        robot_sc._offsets3d = (rp[:, 0], rp[:, 1], rz)
+        cols = np.where((w.carrying[world][act] >= 0)[:, None], np.array([[0.89, 0.34, 0.18]]),
+                        np.where(w.collided[world][act][:, None], np.array([[0.1, 0.1, 0.1]]),
+                                 np.array([[0.55, 0.55, 0.55]])))
+        robot_sc.set_facecolor(cols)
+        shadows._offsets3d = (rp[:, 0], rp[:, 1], np.zeros(len(rp)))
+        o = w.robot_ori[world][act]
+        L = w.robot_radius * 2.2
+        xs = np.stack([rp[:, 0], rp[:, 0] + np.cos(o) * L, np.full(len(o), np.nan)], 1).ravel()
+        ys = np.stack([rp[:, 1], rp[:, 1] + np.sin(o) * L, np.full(len(o), np.nan)], 1).ravel()
+        zs = np.stack([rz, rz, np.full(len(o), np.nan)], 1).ravel()
+        heads.set_data(xs, ys)
+        heads.set_3d_properties(zs)
+        fit = "" if evaluation is None else f"  fitness {float(np.asarray(evaluation.get_fitness())[world]):.3f}"
+        info.set_text(f"step {w.time}/{w.steps}{fit}")
+        if rotate:
+            azim[0] += rotate
+            ax.view_init(elev=22, azim=azim[0])
+        return [prey_sc, robot_sc, heads, info]
 
     def update(_):
         for _ in range(steps_per_frame):
