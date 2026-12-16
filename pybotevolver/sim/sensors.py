@@ -1,0 +1,311 @@
+"""Robot sensors, vectorised over worlds (E) and robots (N).
+
+Each sensor's :meth:`update` fills ``self.readings`` with shape (E, N, n_values).
+Semantics follow the JBotSim classes of the same name.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from ..config import Args
+from ..registry import register
+from .geometry import wrap_pi, wall_edges, segment_intersection, norm
+from .kernels import light_max
+from .world import World
+
+
+class Sensor:
+    #: number of values a plain SensorNNInput reads from this sensor
+    nn_values = 1
+
+    def __init__(self, world: World, robot, sid: int, args: Args):
+        self.world = world
+        self.robot = robot
+        self.id = sid
+        self.args = args
+        self.enabled = False
+        self.n_values = 1
+        self.readings = np.zeros((world.E, world.N, 1))
+
+    def update(self) -> None:
+        pass
+
+    # evolvable parameters appended to the genome (ConeTypeSensor evolvable range/angle)
+    def number_extra_parameters(self) -> int:
+        return 0
+
+    def set_extra_parameters(self, params: np.ndarray) -> None:
+        pass
+
+    def reading(self) -> np.ndarray:
+        return self.readings
+
+
+class ConeTypeSensor(Sensor):
+    """Sensors with ``numbersensors`` cones spread around the robot."""
+
+    def __init__(self, world: World, robot, sid: int, args: Args):
+        super().__init__(world, robot, sid, args)
+        n = args.int("numbersensors", 1)
+        self.n_values = n
+        self.nn_values = n
+        self.initial_range = args.float("range", 1.0)
+        self.initial_opening = np.radians(args.float("angle", 90.0))
+        E = world.E
+        self.range = np.full(E, self.initial_range)
+        self.cutoff = self.range.copy()
+        self.opening = np.full(E, self.initial_opening)
+        self.evolvable_range = args.bool("evolvablerange") or args.bool("evolvable")
+        self.evolvable_angle = args.bool("evolvableangle") or args.bool("evolvable")
+        position = args.float("forcesensorposition", -1.0)
+        eyes_angle = args.int("eyesangle", 15)
+        if args.bool("eyes"):
+            angles = np.radians([eyes_angle, 360 - eyes_angle])
+        elif args.bool("eyesfront&back"):
+            angles = np.radians([0.0, 180.0])
+        elif args.bool("epucksensorsposition"):
+            angles = np.radians([17.0, 90.0, 270.0, 343.0])
+        elif position < 0:
+            angles = np.arange(n) * (2 * np.pi / n)
+        else:
+            angles = np.radians([position])
+        self.angles = np.asarray(angles, dtype=float)[:n]
+        self.readings = np.zeros((E, world.N, n))
+
+    def number_extra_parameters(self) -> int:
+        return int(self.evolvable_range) + int(self.evolvable_angle)
+
+    def set_extra_parameters(self, params: np.ndarray) -> None:
+        # params: (E, k) in [-10, 10] -> scale to [0, 1] * initial value
+        i = 0
+        if self.evolvable_range:
+            self.range = (params[:, i] + 10.0) / 20.0 * self.initial_range
+            self.cutoff = self.range.copy()
+            i += 1
+        if self.evolvable_angle:
+            self.opening = (params[:, i] + 10.0) / 20.0 * self.initial_opening
+
+    # helpers ---------------------------------------------------------------------------
+    def _sensor_orientations(self) -> np.ndarray:
+        return self.world.robot_ori[:, :, None] + self.angles[None, None, :]  # (E,N,S)
+
+    def light_contributions(self, targets: np.ndarray, valid: np.ndarray, half_opening=None) -> np.ndarray:
+        """LightTypeSensor contribution (range - d)/range of every target, maxed per cone.
+
+        targets: (E, T, 2) or (E, N, T, 2); valid: matching (E, T) / (E, N, T) mask.
+        Returns (E, N, S, T) contributions (before the max) to let callers inspect them.
+        """
+        w = self.world
+        pos = w.robot_pos
+        if targets.ndim == 3:
+            d = targets[:, None, :, :] - pos[:, :, None, :]
+            valid = np.broadcast_to(valid[:, None, :], d.shape[:-1])
+        else:
+            d = targets - pos[:, :, None, :]
+        dist = np.sqrt(d[..., 0] ** 2 + d[..., 1] ** 2)  # (E,N,T)
+        ang = np.arctan2(d[..., 1], d[..., 0])
+        diff = wrap_pi(self._sensor_orientations()[..., None] - ang[:, :, None, :])  # (E,N,S,T)
+        if half_opening is None:
+            half_opening = self.opening / 2.0
+        ho = half_opening[:, None, None, None]
+        rng = self.range[:, None, None, None]
+        inside = ((dist[:, :, None, :] < self.cutoff[:, None, None, None]) & (diff < ho) & (diff > -ho)
+                  & valid[:, :, None, :])
+        return np.where(inside, (rng - dist[:, :, None, :]) / rng, 0.0)
+
+    def _max_light(self, targets: np.ndarray, valid: np.ndarray) -> None:
+        w = self.world
+        self.readings = light_max(w.robot_pos, w.robot_ori, w.robot_active, self.angles, self.range,
+                                  self.cutoff, self.opening / 2.0, targets, valid, w.java_math)
+
+
+@register("sensor")
+class LightTypeSensor(ConeTypeSensor):
+    """Senses light poles."""
+
+    def targets(self):
+        w = self.world
+        return w.light_pos, w.light_on
+
+    def update(self) -> None:
+        self._max_light(*self.targets())
+
+
+@register("sensor", "SimplePreySensor")
+class PreySensor(LightTypeSensor):
+    def targets(self):
+        w = self.world
+        return w.prey_pos, w.prey_enabled
+
+
+@register("sensor", "SimpleNestSensor")
+class NestSensor(LightTypeSensor):
+    def targets(self):
+        w = self.world
+        return w.nest_pos, np.ones(w.nest_pos.shape[:2], dtype=bool)
+
+
+@register("sensor")
+class TeamNestSensor(LightTypeSensor):
+    def __init__(self, world, robot, sid, args):
+        super().__init__(world, robot, sid, args)
+        self.enemy = (args.str("nest", "self") or "self") == "enemy"
+
+    def targets(self):
+        w = self.world
+        team = w.robot_team if not self.enemy else (w.robot_team % 2) + 1  # (E,N)
+        valid = w.nest_team[None, None, :] == team[:, :, None]  # (E,N,K)
+        return w.nest_pos, valid
+
+
+@register("sensor")
+class RobotSensor(LightTypeSensor):
+    def targets(self):
+        w = self.world
+        valid = w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
+        return w.robot_pos, valid
+
+
+@register("sensor")
+class RobotRGBColorSensor(ConeTypeSensor):
+    NOISESTDEV = 0.05
+
+    def __init__(self, world, robot, sid, args):
+        super().__init__(world, robot, sid, args)
+        mode = (args.str("mode", "r") or "r").lower()
+        self.detect = [c in mode for c in "rgb"]
+        self.slices = self.n_values
+        self.n_values = self.slices * (1 + sum(self.detect))
+        self.nn_values = self.n_values
+        self.readings = np.zeros((world.E, world.N, self.n_values))
+
+    def update(self) -> None:
+        w = self.world
+        tgt = np.broadcast_to(w.robot_pos[:, None, :, :], (w.E, w.N, w.N, 2))
+        valid = w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
+        # the Java sensor halves the opening angle and then compares with +-opening
+        c = self.light_contributions(tgt, valid, half_opening=self.opening / 2.0)
+        c = c * (1 + w.rng.standard_normal(c.shape) * self.NOISESTDEV)
+        best = c.argmax(axis=-1)  # (E,N,S)
+        dist = np.take_along_axis(c, best[..., None], -1)[..., 0]
+        dist = np.maximum(dist, 0.0)
+        out = [dist]
+        e_idx = np.arange(w.E)[:, None, None]
+        colors = w.body_color[e_idx, best]  # (E,N,S,3)
+        for ch, on in enumerate(self.detect):
+            if on:
+                out.append(np.where(dist > 0, colors[..., ch], 0.0))
+        self.readings = np.concatenate(out, axis=-1)
+
+
+@register("sensor")
+class WallRaySensor(ConeTypeSensor):
+    def __init__(self, world, robot, sid, args):
+        super().__init__(world, robot, sid, args)
+        rays = args.int("numberofrays", 7)
+        if rays % 2 == 0:
+            rays += 1
+        self.rays = rays
+        self.cutoff_angle = np.radians(args.float("cutoffangle", 90.0))
+
+    def update(self) -> None:
+        w = self.world
+        E, N, S, R = w.E, w.N, len(self.angles), self.rays
+        if w.walls.shape[1] == 0:
+            self.readings = np.zeros((E, N, S))
+            return
+        ori = self._sensor_orientations()  # (E,N,S)
+        r = w.robot_radius
+        spos = w.robot_pos[:, :, None, :] + r * np.stack([np.cos(ori), np.sin(ori)], -1)  # (E,N,S,2)
+        alpha = self.opening / (R - 1)
+        ray_ang = (ori[..., None] - (self.opening / 2)[:, None, None, None]
+                   + alpha[:, None, None, None] * np.arange(R))  # (E,N,S,R)
+        length = (self.range * 5)[:, None, None, None]
+        rdir = np.stack([np.cos(ray_ang), np.sin(ray_ang)], -1) * length[..., None]  # (E,N,S,R,2)
+        p1 = spos[:, :, :, None, :]
+        p2 = p1 + rdir
+        e1, e2, normals = wall_edges(w.walls)  # (E,W,4,2)
+        # broadcast to (E,N,S,R,W,4,2)
+        P1 = p1[:, :, :, :, None, None, :]
+        P2 = p2[:, :, :, :, None, None, :]
+        E1 = e1[:, None, None, None]
+        E2 = e2[:, None, None, None]
+        NRM = normals[:, None, None, None]
+        D = rdir[:, :, :, :, None, None, :]
+        dot = np.sum(NRM * D, -1)
+        hit, ua = segment_intersection(P1, P2, E1, E2)
+        # reflection angle check (angle between ray and edge normal, minus pi)
+        cosang = dot / (np.linalg.norm(NRM, axis=-1) * np.linalg.norm(D, axis=-1) + 1e-300)
+        refl = np.arccos(np.clip(cosang, -1, 1)) - np.pi
+        hit &= (dot < 0) & (np.abs(refl) < self.cutoff_angle)
+        hit &= w.wall_active[:, None, None, None, :, None]
+        dist = ua * length[..., None, None]
+        dist = np.where(hit, dist, np.inf).min(axis=(-1, -2))  # (E,N,S,R)
+        rng = self.range[:, None, None, None]
+        val = np.where(dist < rng, (rng - dist) / rng, 0.0)
+        self.readings = val.mean(axis=-1)
+
+
+@register("sensor")
+class PreyCarriedSensor(Sensor):
+    def update(self) -> None:
+        self.readings = (self.world.carrying >= 0).astype(float)[..., None]
+
+
+@register("sensor")
+class InNestSensor(Sensor):
+    def update(self) -> None:
+        w = self.world
+        if w.nest_pos.shape[1] == 0:
+            self.readings = np.zeros((w.E, w.N, 1))
+            return
+        d = norm(w.robot_pos[:, :, None, :] - w.nest_pos[:, None, :, :], w.java_math)
+        self.readings = (d < w.nest_radius[:, None, :]).any(-1).astype(float)[..., None]
+
+
+@register("sensor")
+class CompassSensor(Sensor):
+    def update(self) -> None:
+        o = np.mod(self.world.robot_ori, 2 * np.pi)
+        self.readings = (o / (2 * np.pi))[..., None]
+
+
+@register("sensor")
+class PositionSensor(Sensor):
+    def __init__(self, world, robot, sid, args):
+        super().__init__(world, robot, sid, args)
+        self.n_values = 2
+
+    def update(self) -> None:
+        self.readings = self.world.robot_pos.copy()
+
+
+@register("sensor")
+class NearRobotSensor(Sensor):
+    def __init__(self, world, robot, sid, args):
+        super().__init__(world, robot, sid, args)
+        self.range = args.float("range", 1.0)
+        self.turn_off = args.int("turnoff", 1) == 1
+        self.seen = np.zeros((world.E, world.N), dtype=bool)
+        self.previous = np.zeros((world.E, world.N))
+
+    def update(self) -> None:
+        w = self.world
+        d = norm(w.robot_pos[:, :, None, :] - w.robot_pos[:, None, :, :], w.java_math)
+        near = (d < self.range) & w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
+        value = near.any(-1).astype(float)
+        if self.turn_off:
+            off = (self.previous == 0) & self.seen
+            value = np.where(off, 0.0, value)
+            self.previous = np.where(off, self.previous, value)
+            self.seen |= (value > 0) & ~off
+        self.readings = value[..., None]
+
+
+@register("sensor")
+class DoubleParameterSensor(Sensor):
+    """Constant per-robot parameter (``value=``), kept for configuration compatibility."""
+
+    def __init__(self, world, robot, sid, args):
+        super().__init__(world, robot, sid, args)
+        self.readings = np.full((world.E, world.N, 1), args.float("value", 0.0))

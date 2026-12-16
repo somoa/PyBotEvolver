@@ -1,0 +1,450 @@
+"""Hot inner loops, compiled with Numba when available (pure NumPy fallback otherwise).
+
+These are the pairwise computations (sensor cones vs. targets, overlapping bodies) whose
+NumPy versions spend most of their time materialising (worlds x robots x targets)
+temporaries. Set the environment variable ``PYBOTEVOLVER_NO_NUMBA=1`` to force the
+NumPy fallback.
+"""
+from __future__ import annotations
+
+import math
+import os
+
+import numpy as np
+
+try:  # pragma: no cover - depends on the installation
+    if os.environ.get("PYBOTEVOLVER_NO_NUMBA"):
+        raise ImportError
+    import numba
+    HAVE_NUMBA = True
+except Exception:  # pragma: no cover
+    numba = None
+    HAVE_NUMBA = False
+
+TWO_PI = 2.0 * math.pi
+
+
+def _jit(fn):
+    if HAVE_NUMBA:
+        return numba.njit(cache=True, fastmath=False)(fn)
+    return None
+
+
+_SQRT_MAGIC = 4606859074900000000
+
+
+def _dist_py(dx, dy, java_math):
+    """Euclidean length; with ``java_math`` it reproduces jafama ``FastMath.sqrtQuick``
+    (bit trick, up to ~4% error), which JBotSim used for every distance."""
+    v = dx * dx + dy * dy
+    if java_math:
+        b = np.zeros(1, dtype=np.float64)
+        b[0] = v
+        i = b.view(np.uint64)
+        i[0] = (i[0] + np.uint64(_SQRT_MAGIC)) >> np.uint64(1)
+        return b[0]
+    return math.sqrt(v)
+
+
+_dist = _jit(_dist_py) or _dist_py
+
+
+# ------------------------------------------------------------------------------ sensors
+def _light_max_py(rpos, rori, active, angles, rng_, cutoff, half_open, tpos, tvalid, out, java_math):
+    E, N = rori.shape
+    T = tpos.shape[1]
+    S = angles.shape[0]
+    for e in range(E):
+        r = rng_[e]
+        co = cutoff[e]
+        ho = half_open[e]
+        for n in range(N):
+            for s in range(S):
+                out[e, n, s] = 0.0
+            if not active[e, n]:
+                continue
+            px = rpos[e, n, 0]
+            py = rpos[e, n, 1]
+            o = rori[e, n]
+            for t in range(T):
+                if not tvalid[e, n, t]:
+                    continue
+                dx = tpos[e, t, 0] - px
+                dy = tpos[e, t, 1] - py
+                dist = _dist(dx, dy, java_math)
+                if dist >= co:
+                    continue
+                ang = math.atan2(dy, dx)
+                val = (r - dist) / r
+                for s in range(S):
+                    diff = (o + angles[s] - ang + math.pi) % TWO_PI - math.pi
+                    if diff < ho and diff > -ho and val > out[e, n, s]:
+                        out[e, n, s] = val
+
+
+_light_max_nb = _jit(_light_max_py)
+
+
+def light_max(rpos, rori, active, angles, rng_, cutoff, half_open, tpos, tvalid, java_math=False):
+    """Max light-type contribution per robot cone -> (E, N, S).
+
+    ``tvalid`` is (E, T) or (E, N, T)."""
+    E, N = rori.shape
+    S = len(angles)
+    if tvalid.ndim == 2:
+        tvalid = np.broadcast_to(tvalid[:, None, :], (E, N, tvalid.shape[1]))
+    out = np.zeros((E, N, S))
+    if tpos.shape[1] == 0:
+        return out
+    if HAVE_NUMBA or java_math:
+        fn = _light_max_nb if HAVE_NUMBA else _light_max_py
+        fn(rpos, rori, active, np.ascontiguousarray(angles, dtype=np.float64), rng_, cutoff,
+           half_open, tpos, tvalid, out, bool(java_math))
+        return out
+    # numpy fallback
+    dx = tpos[:, None, :, 0] - rpos[:, :, None, 0]
+    dy = tpos[:, None, :, 1] - rpos[:, :, None, 1]
+    dist = np.sqrt(dx * dx + dy * dy)
+    ang = np.arctan2(dy, dx)
+    so = rori[:, :, None] + angles[None, None, :]
+    diff = (so[..., None] - ang[:, :, None, :] + np.pi) % TWO_PI - np.pi
+    ho = half_open[:, None, None, None]
+    ok = (dist < cutoff[:, None, None])[:, :, None, :] & (diff < ho) & (diff > -ho) & tvalid[:, :, None, :]
+    val = (rng_[:, None, None] - dist) / rng_[:, None, None]
+    out = np.where(ok, val[:, :, None, :], 0.0).max(-1)
+    out[~active] = 0.0
+    return out
+
+
+# ------------------------------------------------------------------------------ collisions
+def _push_same_py(pos, radius, valid, overlap_out, java_math):
+    """Resolve overlaps between bodies of the same set (Jacobi). Modifies pos in place."""
+    E, M = valid.shape
+    disp = np.zeros((M, 2))
+    two_r = 2.0 * radius
+    for e in range(E):
+        any_overlap = False
+        for i in range(M):
+            disp[i, 0] = 0.0
+            disp[i, 1] = 0.0
+        for i in range(M):
+            if not valid[e, i]:
+                continue
+            xi = pos[e, i, 0]
+            yi = pos[e, i, 1]
+            for j in range(i + 1, M):
+                if not valid[e, j]:
+                    continue
+                dx = pos[e, j, 0] - xi
+                dy = pos[e, j, 1] - yi
+                if abs(dx) >= 1.1 * two_r or abs(dy) >= 1.1 * two_r:
+                    continue
+                d = _dist(dx, dy, java_math)
+                length = d - two_r
+                if length < 0:
+                    if d == 0:  # same spot: random direction (as in Java)
+                        dx = np.random.standard_normal()
+                        dy = np.random.standard_normal()
+                        d = math.sqrt(dx * dx + dy * dy) + 1e-300
+                    k = length / 2.0 / d
+                    disp[i, 0] += dx * k
+                    disp[i, 1] += dy * k
+                    disp[j, 0] -= dx * k
+                    disp[j, 1] -= dy * k
+                    overlap_out[e, i] = True
+                    overlap_out[e, j] = True
+                    any_overlap = True
+        if any_overlap:
+            for i in range(M):
+                pos[e, i, 0] += disp[i, 0]
+                pos[e, i, 1] += disp[i, 1]
+
+
+_push_same_nb = _jit(_push_same_py)
+
+
+def push_same(pos, radius, valid, rng, java_math=False):
+    """Push apart overlapping bodies of one set; returns per-body overlap flags (E, M)."""
+    E, M = valid.shape
+    overlap = np.zeros((E, M), dtype=np.bool_)
+    if M < 2:
+        return overlap
+    (_push_same_nb if HAVE_NUMBA else _push_same_py)(pos, float(radius), valid, overlap, bool(java_math))
+    return overlap
+
+
+def _push_cross_py(apos, bpos, ra, rb, avalid, bvalid, mass, java_math):
+    """Robot (a) vs prey (b) overlaps: both pushed by half the overlap; prey heavier than the
+    number of touching robots stays put (JBotSim 'heavy' prey)."""
+    E, A = avalid.shape
+    B = bvalid.shape[1]
+    rr = ra + rb
+    for e in range(E):
+        for j in range(B):
+            if not bvalid[e, j]:
+                continue
+            heavy = False
+            if mass > 1:
+                count = 0
+                for i in range(A):
+                    if avalid[e, i]:
+                        dx = bpos[e, j, 0] - apos[e, i, 0]
+                        dy = bpos[e, j, 1] - apos[e, i, 1]
+                        if _dist(dx, dy, java_math) - rr < 0:
+                            count += 1
+                heavy = count < mass
+            for i in range(A):
+                if not avalid[e, i]:
+                    continue
+                dx = bpos[e, j, 0] - apos[e, i, 0]
+                dy = bpos[e, j, 1] - apos[e, i, 1]
+                if abs(dx) >= 1.1 * rr or abs(dy) >= 1.1 * rr:
+                    continue
+                d = _dist(dx, dy, java_math)
+                length = d - rr
+                if length < 0:
+                    if d == 0:
+                        dx = np.random.standard_normal()
+                        dy = np.random.standard_normal()
+                        d = math.sqrt(dx * dx + dy * dy) + 1e-300
+                    k = length / 2.0 / d
+                    apos[e, i, 0] += dx * k
+                    apos[e, i, 1] += dy * k
+                    if not heavy:
+                        bpos[e, j, 0] -= dx * k
+                        bpos[e, j, 1] -= dy * k
+
+
+_push_cross_nb = _jit(_push_cross_py)
+
+
+def push_cross(apos, bpos, ra, rb, avalid, bvalid, mass, rng, java_math=False):
+    E, B = bvalid.shape
+    if B == 0 or avalid.shape[1] == 0:
+        return
+    fn = _push_cross_nb if HAVE_NUMBA else _push_cross_py
+    fn(apos, bpos, float(ra), float(rb), avalid, bvalid, float(mass), bool(java_math))
+
+
+# ------------------------------------------------------------------------------ helpers
+def _maybe_jit(fn):
+    """Return the compiled version of a loop kernel, or the plain Python one."""
+    jitted = _jit(fn)
+    return jitted if jitted is not None else fn
+
+
+def _seed_py(seed):
+    np.random.seed(seed)
+
+
+seed_kernels = _maybe_jit(_seed_py)
+"""Seed the random generator used inside compiled kernels (Numba keeps its own state)."""
+
+
+# ------------------------------------------------------------------------------ robots
+def _move_ddr_py(pos, ori, wheel, stop, active, dt, dist_wheels):
+    E, N = ori.shape
+    for e in range(E):
+        for n in range(N):
+            if active[e, n] and stop[e, n] <= 0:
+                vl = wheel[e, n, 0]
+                vr = wheel[e, n, 1]
+                o = ori[e, n]
+                s = dt * (vl + vr) / 2.0
+                pos[e, n, 0] += s * math.cos(o)
+                pos[e, n, 1] += s * math.sin(o)
+                o += dt * (vr - vl) / dist_wheels
+                ori[e, n] = (o + math.pi) % TWO_PI - math.pi
+            stop[e, n] -= 1
+
+
+move_ddr = _maybe_jit(_move_ddr_py)
+
+
+def _two_wheel_apply_py(speed, wheel, max_speed, noise, active):
+    E, N = active.shape
+    for e in range(E):
+        for n in range(N):
+            if not active[e, n]:
+                continue
+            for k in range(2):
+                v = speed[e, n, k]
+                if noise > 0:
+                    v *= 1.0 + np.random.standard_normal() * noise
+                if v < -max_speed:
+                    v = -max_speed
+                elif v > max_speed:
+                    v = max_speed
+                speed[e, n, k] = v
+                wheel[e, n, k] = v
+
+
+two_wheel_apply = _maybe_jit(_two_wheel_apply_py)
+
+
+def _prey_picker_apply_py(status, carrying, prey_carrier, prey_pos, prey_active, robot_pos, robot_ori,
+                          robot_active, wheel, robot_radius, prey_radius, max_pick, stop_robot, fail_p,
+                          num_drops, java_math):
+    """PreyPickerActuator for every robot, robots visited in random order (as JBotSim)."""
+    E, N = status.shape
+    P = prey_carrier.shape[1]
+    for e in range(E):
+        order = np.random.permutation(N)
+        for k in range(N):
+            n = order[k]
+            if not robot_active[e, n]:
+                continue
+            st = status[e, n]
+            if st == 1:  # PICK
+                if carrying[e, n] < 0 and np.random.random() > fail_p:
+                    best = -1
+                    best_len = max_pick
+                    for p in range(P):
+                        if prey_active[e, p] and prey_carrier[e, p] < 0:
+                            dx = prey_pos[e, p, 0] - robot_pos[e, n, 0]
+                            dy = prey_pos[e, p, 1] - robot_pos[e, n, 1]
+                            length = _dist(dx, dy, java_math) - robot_radius
+                            if length < best_len:
+                                best_len = length
+                                best = p
+                    if best >= 0:
+                        carrying[e, n] = best
+                        prey_carrier[e, best] = n
+                        prey_pos[e, best, 0] = robot_pos[e, n, 0]
+                        prey_pos[e, best, 1] = robot_pos[e, n, 1]
+                    else:
+                        status[e, n] = 0
+                    if stop_robot:
+                        wheel[e, n, 0] = 0.0
+                        wheel[e, n, 1] = 0.0
+            elif st == 2:  # DROP
+                p = carrying[e, n]
+                if p >= 0:
+                    off = robot_radius + prey_radius
+                    o = robot_ori[e, n]
+                    prey_pos[e, p, 0] = robot_pos[e, n, 0] + off * math.cos(o)
+                    prey_pos[e, p, 1] = robot_pos[e, n, 1] + off * math.sin(o)
+                    prey_carrier[e, p] = -1
+                    carrying[e, n] = -1
+                    num_drops[e] += 1
+                    if stop_robot:
+                        wheel[e, n, 0] = 0.0
+                        wheel[e, n, 1] = 0.0
+
+
+prey_picker_apply = _maybe_jit(_prey_picker_apply_py)
+
+
+def _sync_carried_py(prey_pos, prey_carrier, robot_pos):
+    E, P = prey_carrier.shape
+    for e in range(E):
+        for p in range(P):
+            c = prey_carrier[e, p]
+            if c >= 0:
+                prey_pos[e, p, 0] = robot_pos[e, c, 0]
+                prey_pos[e, p, 1] = robot_pos[e, c, 1]
+
+
+sync_carried = _maybe_jit(_sync_carried_py)
+
+
+# ------------------------------------------------------------------------------ environments
+def _round_forage_update_py(prey_pos, prey_active, prey_carrier, cx, cy, nest_limit, inner, outer, counter,
+                            java_math):
+    """Enabled prey inside the nest are counted and respawned in the ring [inner, outer]."""
+    E, P = prey_active.shape
+    for e in range(E):
+        for p in range(P):
+            if prey_active[e, p] and prey_carrier[e, p] < 0:
+                dx = prey_pos[e, p, 0] - cx
+                dy = prey_pos[e, p, 1] - cy
+                if _dist(dx, dy, java_math) < nest_limit:
+                    r = np.random.random() * (outer - inner) + inner
+                    a = np.random.random() * TWO_PI
+                    prey_pos[e, p, 0] = r * math.cos(a)
+                    prey_pos[e, p, 1] = r * math.sin(a)
+                    counter[e] += 1.0
+
+
+round_forage_update = _maybe_jit(_round_forage_update_py)
+
+
+# ------------------------------------------------------------------------------ networks
+def _sigmoid_py(v, java_math, bi, bf):
+    """Logistic function. With ``java_math`` it reproduces jafama's ``FastMath.expQuick``
+    (Schraudolph's bit trick, ~3% error) used by JBotEvolver, so controllers evolved in
+    Java behave exactly as they did there."""
+    if java_math:
+        t = 1512775.3952 * (-v) + 1.0726481222e9
+        if t != t:
+            i = 0
+        elif t >= 2147483647.0:
+            i = 2147483647
+        elif t <= -2147483648.0:
+            i = -2147483648
+        else:
+            i = int(t)
+        bi[0] = np.int64(i) << 32
+        return 1.0 / (bf[0] + 1.0)
+    if v < -500.0:
+        v = -500.0
+    return 1.0 / (1.0 + math.exp(-v))
+
+
+_sigmoid = _maybe_jit(_sigmoid_py)
+
+
+def _ctrnn_step_py(x, w_ih, w_hh, b_h, tau, w_ho, b_o, h, out, time_step, accumulate_outputs, java_math):
+    E, N, A = x.shape
+    B = h.shape[2]
+    C = out.shape[2]
+    z = np.empty(B)
+    delta = np.empty(B)
+    bi = np.zeros(1, dtype=np.int64)
+    bf = bi.view(np.float64)
+    for e in range(E):
+        for n in range(N):
+            for i in range(B):
+                z[i] = _sigmoid(h[e, n, i] + b_h[e, i], java_math, bi, bf)
+            for i in range(B):
+                acc = -h[e, n, i]
+                for j in range(A):
+                    acc += w_ih[e, i, j] * x[e, n, j]
+                for j in range(B):
+                    acc += w_hh[e, i, j] * z[j]
+                delta[i] = acc
+            for i in range(B):
+                h[e, n, i] += delta[i] * time_step / tau[e, i]
+                z[i] = _sigmoid(h[e, n, i] + b_h[e, i], java_math, bi, bf)
+            for c in range(C):
+                acc = out[e, n, c] if accumulate_outputs else 0.0
+                for j in range(B):
+                    acc += w_ho[e, c, j] * z[j]
+                out[e, n, c] = _sigmoid(acc + b_o[e, c], java_math, bi, bf)
+
+
+ctrnn_step = _maybe_jit(_ctrnn_step_py)
+
+
+def _mlp_step_py(x, w_ih, b_h, w_ho, b_o, out, java_math):
+    E, N, A = x.shape
+    B = b_h.shape[1]
+    C = b_o.shape[1]
+    hid = np.empty(B)
+    bi = np.zeros(1, dtype=np.int64)
+    bf = bi.view(np.float64)
+    for e in range(E):
+        for n in range(N):
+            for i in range(B):
+                acc = b_h[e, i]
+                for j in range(A):
+                    acc += w_ih[e, i, j] * x[e, n, j]
+                hid[i] = _sigmoid(acc, java_math, bi, bf)
+            for c in range(C):
+                acc = b_o[e, c]
+                for j in range(B):
+                    acc += w_ho[e, c, j] * hid[j]
+                out[e, n, c] = _sigmoid(acc, java_math, bi, bf)
+
+
+mlp_step = _maybe_jit(_mlp_step_py)

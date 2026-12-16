@@ -1,0 +1,26 @@
+# The classic "go to the nest" task in YAML. Every --section of a .conf file is a
+# top-level key; nested parentheses become nested mappings.
+output: runs/go_to_nest
+random-seed: 1
+
+robots:
+  classname: DifferentialDriveRobot
+  x: 1
+  y: 1
+  sensors:
+    NestSensor_1: {classname: NestSensor, range: 2, numbersensors: 4, id: 1}
+  actuators:
+    TwoWheelActuator_1: {classname: TwoWheelActuator, id: 1}
+
+controllers:
+  classname: NeuralNetworkController
+  network: {classname: CTRNNMultilayer, inputs: auto, outputs: auto}
+
+environment: {classname: RoundForageEnvironment, numberofpreys: 0, steps: 1000}
+
+evaluation: {classname: StayAtDistanceToNestEvaluationFunction, distance: 0.5}
+
+population: {classname: MuLambdaPopulation, size: 100, samples: 5, generations: 50}
+
+evolution: {classname: GenerationalEvolution}
+executor: {classname: ParallelTaskExecutor}

@@ -1,0 +1,78 @@
+"""The simulation loop (port of ``simulation.Simulator``) over a batch of worlds."""
+from __future__ import annotations
+
+from typing import Callable, List, Optional, Sequence
+
+import numpy as np
+
+from ..config import Config
+from ..registry import lookup
+from .collisions import handle_collisions
+from .kernels import seed_kernels
+from .robots import create_robot
+from .world import World
+
+
+class Simulator:
+    """Runs ``len(seeds)`` independent worlds of the same experiment in lock-step.
+
+    ``seeds`` drive each world's initial conditions (prey placement, robot counts...);
+    worlds with equal seeds start identically. ``noise_seed`` seeds the shared generator
+    for in-run noise (wheel noise, pick failures, prey respawn positions).
+    """
+
+    def __init__(self, config: Config, seeds: Sequence[int], sample_index: Optional[Sequence[int]] = None,
+                 noise_seed: Optional[int] = None, steps: Optional[int] = None):
+        from ..controllers.controllers import create_controller
+        self.config = config
+        sim_args = config.get("--simulator")
+        dt = sim_args.float("timedelta", 0.1) if sim_args is not None else 0.1
+        seeds = list(seeds)
+        noise_seed = int(noise_seed if noise_seed is not None else seeds[0]) & 0xFFFFFFFF
+        rng = np.random.default_rng(noise_seed)
+        seed_kernels(noise_seed)
+        self.world = World(len(seeds), seeds, sample_index, rng=rng, dt=dt)
+        self.world.java_math = sim_args.bool("javamath") if sim_args is not None else False
+        env_args = config["--environment"]
+        self.environment = lookup("environment", env_args.classname() or "EmptyEnvironment")(self.world, env_args)
+        if steps is not None:
+            self.world.steps = int(steps)
+        self.robot = create_robot(self.world, config["--robots"])
+        self.controller = create_controller(self.world, self.robot, config.get("--controllers"))
+        self.environment.robot = self.robot
+        self.environment.setup()
+        self.callbacks: List = []
+
+    @property
+    def steps(self) -> int:
+        return self.world.steps
+
+    @property
+    def genome_length(self) -> int:
+        return self.controller.genome_length
+
+    def set_genomes(self, genomes: np.ndarray) -> None:
+        self.controller.set_genomes(genomes)
+
+    def add_callback(self, cb) -> None:
+        self.callbacks.append(cb)
+
+    def step(self) -> None:
+        w = self.world
+        self.robot.update_sensors()
+        self.controller.control_step()
+        self.robot.update_actuators()
+        w.sync_carried_prey()
+        self.environment.update()
+        handle_collisions(w, self.robot)
+        w.sync_carried_prey()
+        for cb in self.callbacks:
+            cb.update(self)
+        w.time += 1
+
+    def run(self, steps: Optional[int] = None, on_step: Optional[Callable[["Simulator"], None]] = None) -> None:
+        n = self.world.steps if steps is None else steps
+        for _ in range(n):
+            self.step()
+            if on_step is not None:
+                on_step(self)

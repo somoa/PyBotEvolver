@@ -1,0 +1,177 @@
+"""Command line interface.
+
+    pybotevolver evolve   experiment.conf [--set "--population +generations=200" ...]
+    pybotevolver view     experiment.conf | output_folder [--generation N] [--save run.gif]
+    pybotevolver posteval experiment.conf | output_folder [--samples 100]
+    pybotevolver info     experiment.conf
+    pybotevolver bench    experiment.conf [--worlds 200]
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+
+import numpy as np
+
+from .config import load_config
+
+
+def _resolve(path: str, extra=None):
+    if os.path.isdir(path):
+        for name in ("_showbest_current.conf", "_arguments.conf"):
+            p = os.path.join(path, name)
+            if os.path.exists(p):
+                path = p
+                break
+        else:
+            raise SystemExit(f"No configuration found in folder {path}")
+    return load_config(path, " ".join(extra) if extra else None)
+
+
+def cmd_evolve(a):
+    from .experiment import evolve
+    cfg = _resolve(a.config, a.extra)
+    if a.output:
+        cfg["--output"] = a.output
+    if a.workers:
+        ex = cfg.get("--executor")
+        if ex is None:
+            cfg["--executor"] = f"classname=ParallelTaskExecutor,workers={a.workers}"
+        else:
+            ex.set("workers", a.workers)
+    t = time.time()
+    pop = evolve(cfg, quiet=a.quiet)
+    print(f"Done in {time.time() - t:.1f}s. Best fitness {pop.best_fitness:.4f}")
+
+
+def _genome(cfg, generation):
+    from .experiment import best_genome
+    g = best_genome(cfg, generation)
+    if g is None:
+        fixed = cfg.get("--controllers").floats("weights") if cfg.get("--controllers") is not None else None
+        if fixed is None:
+            print("No evolved population found; running with a random genome.", file=sys.stderr)
+        return None if fixed is None else np.asarray(fixed)
+    return g
+
+
+def cmd_view(a):
+    from .experiment import make_simulator
+    from .evolution.evaluation import create_evaluation
+    from .viewer import view
+    cfg = _resolve(a.config, a.extra)
+    genome = _genome(cfg, a.generation)
+    sim = make_simulator(cfg, seeds=[a.seed if a.seed is not None else cfg.random_seed], steps=a.steps)
+    if sim.controller.evolvable:
+        if genome is None:
+            genome = np.random.default_rng(0).standard_normal(sim.genome_length) * 2
+        sim.set_genomes(genome[None, :])
+    ev = create_evaluation(sim, cfg["--evaluation"]) if "--evaluation" in cfg else None
+    if ev is not None:
+        sim.add_callback(ev)
+    view(sim, ev, interval_ms=a.interval, save=a.save, steps_per_frame=a.speed,
+         title=os.path.basename(cfg.source or ""))
+    if a.save:
+        print(f"Saved {a.save}")
+
+
+def cmd_posteval(a):
+    from .experiment import post_evaluate
+    cfg = _resolve(a.config, a.extra)
+    genome = _genome(cfg, a.generation)
+    if genome is None:
+        raise SystemExit("No genome to post-evaluate")
+    f = post_evaluate(cfg, genome, samples=a.samples, seed=a.seed, workers=a.workers)
+    print(f"Post-evaluation over {a.samples} samples: mean {f.mean():.4f}  std {f.std():.4f}  "
+          f"min {f.min():.4f}  max {f.max():.4f}")
+
+
+def cmd_info(a):
+    from .experiment import make_simulator
+    cfg = _resolve(a.config, a.extra)
+    sim = make_simulator(cfg, steps=1)
+    r = sim.robot
+    print(f"Environment : {type(sim.environment).__name__} ({sim.world.steps} steps)")
+    print(f"Robots      : {type(r).__name__} x {sim.world.N}")
+    for s in r.sensors:
+        print(f"  sensor    : {type(s).__name__} id={s.id} values={s.n_values}")
+    for ac in r.actuators:
+        print(f"  actuator  : {type(ac).__name__} id={ac.id}")
+    c = sim.controller
+    print(f"Controller  : {type(c).__name__}")
+    if hasattr(c, "network"):
+        n = c.network
+        print(f"  network   : {type(n).__name__} inputs={n.n_inputs} outputs={n.n_outputs}")
+    print(f"Genome      : {sim.genome_length} genes")
+
+
+def cmd_bench(a):
+    from .evolution.executor import evaluate_worlds
+    from .evolution.evolution import genome_length
+    cfg = _resolve(a.config, a.extra)
+    G = genome_length(cfg)
+    g = np.random.default_rng(0).standard_normal((a.worlds, G)) * 2
+    evaluate_worlds(cfg, g[:1], [0], [0], 0, steps=2)
+    t = time.time()
+    evaluate_worlds(cfg, g, np.arange(a.worlds), np.zeros(a.worlds, int), 0)
+    dt = time.time() - t
+    steps = cfg["--environment"].int("steps", 100)
+    print(f"{a.worlds} worlds x {steps} steps in {dt:.2f}s on one core "
+          f"({dt / a.worlds * 1000:.2f} ms per world, {a.worlds * steps / dt:,.0f} world-steps/s)")
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
+    if argv and argv[0] not in ("evolve", "view", "posteval", "info", "bench", "-h", "--help"):
+        argv = ["evolve"] + argv
+    p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def common(sp):
+        sp.add_argument("config", help=".conf/.yaml file or experiment output folder")
+        sp.add_argument("--set", dest="extra", action="append", default=[], metavar="ARGS",
+                        help="extra legacy arguments, e.g. --set \"--population +generations=50\"")
+
+    e = sub.add_parser("evolve", help="run an evolution")
+    common(e)
+    e.add_argument("--output", help="output folder (overrides --output)")
+    e.add_argument("--workers", type=int, default=0, help="worker processes (default: all cores)")
+    e.add_argument("--quiet", action="store_true")
+    e.set_defaults(fn=cmd_evolve)
+
+    v = sub.add_parser("view", help="replay the best individual")
+    common(v)
+    v.add_argument("--generation", type=int)
+    v.add_argument("--seed", type=int)
+    v.add_argument("--steps", type=int)
+    v.add_argument("--interval", type=int, default=30, help="ms per frame")
+    v.add_argument("--speed", type=int, default=1, help="simulation steps per frame")
+    v.add_argument("--save", help="save the animation (.gif or .mp4) instead of showing it")
+    v.set_defaults(fn=cmd_view)
+
+    pe = sub.add_parser("posteval", help="evaluate the best individual on many samples")
+    common(pe)
+    pe.add_argument("--generation", type=int)
+    pe.add_argument("--samples", type=int, default=100)
+    pe.add_argument("--seed", type=int, default=0)
+    pe.add_argument("--workers", type=int, default=0)
+    pe.set_defaults(fn=cmd_posteval)
+
+    i = sub.add_parser("info", help="show sensors, actuators and genome length")
+    common(i)
+    i.set_defaults(fn=cmd_info)
+
+    b = sub.add_parser("bench", help="single-core simulation throughput")
+    common(b)
+    b.add_argument("--worlds", type=int, default=200)
+    b.set_defaults(fn=cmd_bench)
+
+    a = p.parse_args(argv)
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

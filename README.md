@@ -1,0 +1,116 @@
+# PyBotEvolver
+
+A Python port of [JBotEvolver](https://github.com/BioMachinesLab/jbotevolver), the Java
+framework for evolving neural controllers for swarms of robots. It keeps the same
+experiment files, component names and output folder layout. It runs faster than the
+Java version because it simulates many worlds at once and evaluates them on all cores.
+
+## Install
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[viewer,yaml,dev]"
+```
+
+Needs Python 3.9 or later, NumPy and Numba. Matplotlib is only needed for the viewer and
+PyYAML only for `.yaml` experiments.
+
+## Usage
+
+```bash
+pybotevolver evolve examples/forage.conf --output runs/forage
+pybotevolver view runs/forage                 # replay the best controller so far
+pybotevolver view runs/forage --save forage.gif
+pybotevolver posteval runs/forage --samples 100
+pybotevolver info examples/forage.conf        # sensors, actuators, genome length
+pybotevolver bench examples/forage.conf       # simulation speed on one core
+```
+
+Any subcommand accepts `--set "--section key=value"` to override part of the experiment, for
+example `--set "--population +generations=200"`. To resume a run, evolve its
+`_restartevolution.conf`.
+
+From Python:
+
+```python
+from pybotevolver import load_config, evolve, best_genome, post_evaluate
+
+cfg = load_config("examples/go_to_nest.yaml")
+evolve(cfg)
+g = best_genome(cfg)
+print(post_evaluate(cfg, g, samples=50).mean())
+```
+
+## Experiment files
+
+Legacy JBotEvolver `.conf` files load unchanged, including the `+key=value` prepend
+syntax, nested parentheses, `--random-seed` and old class names such as
+`simulation.robot.sensors.SimpleNestSensor` or `MulitlayerPerceptron`. The same
+experiment can be written in YAML (see `examples/go_to_nest.yaml`).
+
+Output folders follow the Java layout: `_arguments.conf`, `_fitness.log`,
+`_showbest_current.conf`, `_restartevolution.conf`, `show_best/` and `populations/`
+(populations are stored as `.npz`).
+
+## What is included
+
+| Kind | Components |
+|---|---|
+| Robots | DifferentialDriveRobot |
+| Sensors | Nest, TeamNest, Prey, Robot, Light, RobotRGBColor, WallRay, PreyCarried, InNest, Compass, Position, NearRobot, DoubleParameter |
+| Actuators | TwoWheel, PreyPicker, RobotColor, RobotRGBColor |
+| Networks | CTRNNMultilayer, MultilayerPerceptron, Perceptron |
+| Controllers | NeuralNetwork, Dummy, RandomRobot |
+| Environments | Empty, RoundForage, TwoNestForage, GroupedPrey, DoubleLightPole, plus walls or a walled arena for any of them |
+| Evaluation | Foraging, SimpleForaging, StayAtDistanceToNest, PreyAggregation, TwoNestForaging |
+| Evolution | Generational with MuLambda, MuPlusLambda and SimpleGA populations, increasing samples and steps |
+| Executors | Sequential, Parallel (multiprocessing; `Conillon` configs map here) |
+
+Not ported: aquatic drones, Raspberry Pi and Thymio hardware code, Blender export, the
+configuration GUI and co-evolution.
+
+## How it is fast
+
+* **Batched worlds.** The simulator state is a set of arrays shaped
+  `(worlds, robots, ...)`. One simulator steps every individual and sample of a batch together.
+* **Compiled kernels.** Sensors, collisions, motion, prey picking and the neural networks
+  run in Numba loops. Set `PYBOTEVOLVER_NO_NUMBA=1` to use the pure NumPy fallbacks.
+* **Parallel evaluation.** The Parallel executor splits batches across processes (fork on
+  macOS and Linux, warmed up once so the kernels are compiled only once).
+* **Common random numbers.** Every individual of a generation sees the same sample seeds,
+  as in JBotEvolver, which also makes runs reproducible for a given `--random-seed`.
+
+On an 8-core Intel i9 laptop, the `forage` experiment from JBotEvolver's examples
+(100 individuals × 5 samples × 1000 steps per generation) takes about 0.9 s per
+generation, against about 2.9 s for the Java version with its parallel executor.
+
+## Matching the Java results
+
+JBotSim computes distances and sigmoids with jafama's fast approximations
+(`sqrtQuick`, `expQuick`). Add `--simulator javamath=1` to reproduce them bit for bit.
+With it, sensor readings and network outputs match a trace of the Java simulator exactly.
+Controllers evolved in Java also score the same when post-evaluated here:
+
+| Controller evolved by JBotEvolver | Java | PyBotEvolver, `javamath=1` |
+|---|---|---|
+| gotoNest | 712.9 | 708.2 |
+| forage | 3.24 | 3.38 |
+
+`javamath=1` costs about half the speed, so it is off by default. Evolved behaviour
+is the same either way.
+
+Remaining differences from Java:
+
+* Robot–robot collisions are resolved for all robots at once instead of one by one.
+* `cosQuick` is not emulated.
+* The CTRNN keeps Java's habit of accumulating outputs across steps; `resetoutputs=1`
+  turns it off.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+The suite includes a regression test that post-evaluates a controller evolved by
+JBotEvolver and checks that its score matches the Java one.
