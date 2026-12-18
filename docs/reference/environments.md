@@ -80,6 +80,18 @@ Two light poles for phototaxis tasks (use `LightTypeSensor`).
 | `lightpoledistance` | 2.0 | Distance from the first pole to the second, along x |
 | `lightpoleradius` | 0.1 | Pole radius |
 
+### PhototaxisEnvironment
+
+One light at a random place in every sample; every robot starts at a random place at
+least `mindistance` from it, with a random heading. Use with `LightTypeSensor` and
+`PhototaxisEvaluationFunction` (or `PhotophobiaEvaluationFunction`). `arena=1` adds walls.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `lightradius` | 0.1 | Light radius |
+| `mindistance` | 1.5 | Smallest distance from a robot's start to the light |
+| `margin` | 0.3 | Keeps the light and the robots this far from the edges |
+
 ## 3D environments
 
 3D environments have a floor (z = 0), a ceiling, a cylindrical boundary and optional

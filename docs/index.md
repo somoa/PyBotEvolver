@@ -22,6 +22,8 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
   light poles, walled arenas, aerial foraging and 3D obstacle navigation.
 * Watch evolved controllers in an animated 2D or 3D replay, or save the replay as a GIF or MP4.
 * Measure how good a controller is on hundreds of new random environments (post-evaluation).
+* Train controllers with deep reinforcement learning (PPO, SAC... via Stable-Baselines3),
+  including heterogeneous swarms where groups of robots learn different controllers.
 * Add your own sensors, actuators, environments and fitness functions in a few lines of Python.
 
 ## How this manual is organised
@@ -33,6 +35,7 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 | Understand the experiment file format | [Experiment files](experiment-files.md) |
 | Run, resume, replay and measure experiments | [Running experiments](running.md) |
 | Use flying robots and 3D worlds | [3D worlds](3d.md) |
+| Train controllers with deep reinforcement learning, or give groups of robots different controllers | [Deep reinforcement learning](rl.md) |
 | Script experiments from Python or a notebook | [Python API](python-api.md) |
 | Move an existing JBotEvolver experiment over | [Coming from JBotEvolver](jbotevolver.md) |
 | Write a new sensor, environment or fitness function | [Extending the simulator](extending.md) |

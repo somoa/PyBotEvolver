@@ -271,3 +271,42 @@ class DoubleLightPoleEnvironment(Environment):
         x2 = self.width_pole + self.light_pole_distance
         self.world.add_lights(np.array([[self.width_pole, self.height_pole], [x2, self.height_pole]]),
                               self.light_pole_radius)
+
+
+@register("environment")
+class PhototaxisEnvironment(Environment):
+    """A walled arena with one light. Each sample puts the light at a random place and every
+    robot at a random place at least ``mindistance`` from it, with a random heading.
+
+    Parameters: ``lightradius`` (0.1), ``mindistance`` (1.5), ``margin`` (0.3, keeps the light
+    and the robots away from the walls), plus the usual ``width``, ``height``, ``steps`` and
+    ``arena``. The distance of every robot to the light at the start is kept in
+    ``start_distance`` (shape (worlds, robots)) for the evaluation functions.
+    """
+
+    TRIES = 20
+
+    def __init__(self, world, args):
+        super().__init__(world, args)
+        self.light_radius = args.float("lightradius", 0.1)
+        self.min_distance = args.float("mindistance", 1.5)
+        self.margin = args.float("margin", 0.3)
+        self.start_distance = np.ones((world.E, 0))
+
+    def setup(self) -> None:
+        super().setup()
+        w = self.world
+        half = np.array([w.width / 2, w.height / 2]) - self.margin
+        # random numbers come from each world's seed: equal seeds give equal layouts
+        u = w.per_world_uniform((2 + self.TRIES * w.N * 3,))
+        light = (u[:, 0:2] * 2 - 1) * half                                   # (E, 2)
+        cand = u[:, 2:].reshape(w.E, self.TRIES, w.N, 3)
+        pos = (cand[..., 0:2] * 2 - 1) * half                                # (E, T, N, 2)
+        far = np.linalg.norm(pos - light[:, None, None, :], axis=-1) >= self.min_distance
+        pick = np.argmax(far, axis=1)                                        # first layout far enough
+        e, n = np.meshgrid(np.arange(w.E), np.arange(w.N), indexing="ij")
+        w.add_lights(light[:, None, :], self.light_radius)
+        active = w.robot_active
+        w.robot_pos[:] = np.where(active[..., None], pos[e, pick, n], w.robot_pos)
+        w.robot_ori[:] = np.where(active, cand[e, pick, n, 2] * 2 * np.pi, w.robot_ori)
+        self.start_distance = np.maximum(np.linalg.norm(w.robot_pos - light[:, None, :], axis=-1), 1e-6)

@@ -6,6 +6,7 @@
     pybotevolver info     experiment.conf
     pybotevolver bench    experiment.conf [--worlds 200]
     pybotevolver convert  experiment.conf experiment.yaml
+    pybotevolver train-rl experiment.conf [--timesteps 500000] [--worlds 32] [--trainer sb3]
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from .config import load_config
 
 def _resolve(path: str, extra=None):
     if os.path.isdir(path):
-        for name in ("_showbest_current.conf", "_arguments.conf"):
+        for name in ("_showbest_current.conf", "_policy.conf", "_arguments.conf"):
             p = os.path.join(path, name)
             if os.path.exists(p):
                 path = p
@@ -63,9 +64,9 @@ def cmd_view(a):
     from .evolution.evaluation import create_evaluation
     from .viewer import view
     cfg = _resolve(a.config, a.extra)
-    genome = _genome(cfg, a.generation)
     sim = make_simulator(cfg, seeds=[a.seed if a.seed is not None else cfg.random_seed], steps=a.steps)
     if sim.controller.evolvable:
+        genome = _genome(cfg, a.generation)
         if genome is None:
             genome = np.random.default_rng(0).standard_normal(sim.genome_length) * 2
         sim.set_genomes(genome[None, :])
@@ -80,11 +81,17 @@ def cmd_view(a):
 
 def cmd_posteval(a):
     from .experiment import post_evaluate
+    from .experiment import make_simulator
     cfg = _resolve(a.config, a.extra)
-    genome = _genome(cfg, a.generation)
-    if genome is None:
-        raise SystemExit("No genome to post-evaluate")
-    f = post_evaluate(cfg, genome, samples=a.samples, seed=a.seed, workers=a.workers)
+    workers = a.workers
+    if make_simulator(cfg, steps=1).controller.evolvable:
+        genome = _genome(cfg, a.generation)
+        if genome is None:
+            raise SystemExit("No genome to post-evaluate")
+    else:  # a controller with nothing to evolve, e.g. trained policies: run it as it is
+        genome = np.zeros(0)
+        workers = workers or 1
+    f = post_evaluate(cfg, genome, samples=a.samples, seed=a.seed, workers=workers)
     print(f"Post-evaluation over {a.samples} samples: mean {f.mean():.4f}  std {f.std():.4f}  "
           f"min {f.min():.4f}  max {f.max():.4f}")
 
@@ -105,6 +112,9 @@ def cmd_info(a):
     if hasattr(c, "network"):
         n = c.network
         print(f"  network   : {type(n).__name__} inputs={n.n_inputs} outputs={n.n_outputs}")
+    for g in getattr(c, "groups", []):
+        print(f"  group     : {g.name} robots={g.index.tolist()} policy={type(g.policy).__name__}"
+              f"{'' if g.policy.ready else ' (to train)'}")
     print(f"Genome      : {sim.genome_length} genes")
 
 
@@ -139,10 +149,23 @@ def cmd_convert(a):
     print(f"Wrote {a.out}")
 
 
+def cmd_train_rl(a):
+    try:
+        from .rl.train import train_rl
+    except ImportError as e:
+        raise SystemExit(f"{e}. Install the reinforcement learning extras: pip install 'pybotevolver[rl]'")
+    cfg = _resolve(a.config, a.extra)
+    t = time.time()
+    res = train_rl(cfg, output=a.output, timesteps=a.timesteps, worlds=a.worlds, trainer=a.trainer, seed=a.seed,
+                   quiet=a.quiet)
+    print(f"Done in {time.time() - t:.1f}s.", f"Replay with: pybotevolver view {os.path.dirname(res['config'])}"
+          if res.get("config") else "")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
-    if argv and argv[0] not in ("evolve", "view", "posteval", "info", "bench", "convert", "-h", "--help"):
+    if argv and argv[0] not in ("evolve", "view", "posteval", "info", "bench", "convert", "train-rl", "-h", "--help"):
         argv = ["evolve"] + argv
     p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -190,6 +213,16 @@ def main(argv=None):
     common(c)
     c.add_argument("out", help="output file; the extension picks the format")
     c.set_defaults(fn=cmd_convert)
+
+    r = sub.add_parser("train-rl", help="train controllers with deep reinforcement learning")
+    common(r)
+    r.add_argument("--output", help="output folder (overrides --output)")
+    r.add_argument("--timesteps", type=int, help="robot-steps to train for (overrides --rl timesteps)")
+    r.add_argument("--worlds", type=int, help="worlds simulated in parallel (overrides --rl worlds)")
+    r.add_argument("--trainer", choices=["auto", "sb3", "multigroup", "alternating"])
+    r.add_argument("--seed", type=int)
+    r.add_argument("--quiet", action="store_true")
+    r.set_defaults(fn=cmd_train_rl)
 
     a = p.parse_args(argv)
     a.fn(a)

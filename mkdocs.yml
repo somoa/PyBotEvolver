@@ -13,6 +13,7 @@ nav:
       - Experiment files: experiment-files.md
       - Running experiments: running.md
       - 3D worlds: 3d.md
+      - Deep reinforcement learning: rl.md
       - Python API: python-api.md
       - Coming from JBotEvolver: jbotevolver.md
       - Extending the simulator: extending.md

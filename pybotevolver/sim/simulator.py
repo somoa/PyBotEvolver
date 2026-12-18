@@ -1,6 +1,7 @@
 """The simulation loop (port of ``simulation.Simulator``) over a batch of worlds."""
 from __future__ import annotations
 
+import os
 from typing import Callable, List, Optional, Sequence
 
 import numpy as np
@@ -34,6 +35,9 @@ class Simulator:
         rng = np.random.default_rng(noise_seed)
         seed_kernels(noise_seed)
         self.world = World(len(seeds), seeds, sample_index, rng=rng, dt=dt)
+        # folder of the experiment file, used to find files named relative to it
+        self.world.source_dir = (os.path.dirname(os.path.abspath(config.source))
+                                 if getattr(config, "source", None) else os.getcwd())
         self.world.java_math = sim_args.bool("javamath") if sim_args is not None else False
         env_args = config["--environment"]
         self.environment = lookup("environment", env_args.classname() or "EmptyEnvironment")(self.world, env_args)
@@ -60,9 +64,22 @@ class Simulator:
         self.callbacks.append(cb)
 
     def step(self) -> None:
-        w = self.world
-        self.robot.update_sensors()
+        self.sense()
         self.controller.control_step()
+        self.act()
+
+    def sense(self) -> None:
+        """First part of a step: update every sensor reading."""
+        self.robot.update_sensors()
+
+    def act(self) -> None:
+        """Second part of a step, after the controller has chosen its outputs: apply the
+        actuators, update the environment, resolve collisions and run the callbacks.
+
+        Reinforcement learning environments call :meth:`sense`, set the actions and call
+        :meth:`act`, so that observations and actions line up with ``step()``.
+        """
+        w = self.world
         self.robot.update_actuators()
         w.sync_carried_prey()
         self.environment.update()

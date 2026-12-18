@@ -264,6 +264,8 @@ class Config:
         return self.sections[self._norm(key)]
 
     def __setitem__(self, key: str, value: Union[Args, str, Mapping]) -> None:
+        if isinstance(value, str):
+            value = "".join(value.split())  # as in .conf files, whitespace is not significant
         if not isinstance(value, Args):
             value = Args(value) if not isinstance(value, (int, float)) else Args(str(value))
         self.sections[self._norm(key)] = value
