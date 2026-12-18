@@ -5,6 +5,12 @@ framework for evolving neural controllers for swarms of robots. It keeps the sam
 experiment files, component names and output folder layout. It runs faster than the
 Java version because it simulates many worlds at once and evaluates them on all cores.
 
+**Try it in your browser:** the Colab notebooks in [`notebooks/`](notebooks) walk through
+evolving a robot that drives to a light
+([`phototaxis_evolution_colab.ipynb`](notebooks/phototaxis_evolution_colab.ipynb)) and training
+the same robot with deep reinforcement learning
+([`phototaxis_rl_colab.ipynb`](notebooks/phototaxis_rl_colab.ipynb)).
+
 **Documentation:** the full user manual is in [`docs/`](docs/index.md): installation, a
 step-by-step tutorial, the experiment file format, every component and parameter, 3D
 worlds, the Python API and how to add your own tasks.
