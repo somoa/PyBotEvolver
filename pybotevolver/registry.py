@@ -55,7 +55,7 @@ def _ensure_loaded() -> None:
     _loaded = True
     # import modules that register components
     from .sim import sensors, actuators, environments, robots, sim3d  # noqa: F401
-    from .controllers import networks, nn_io, controllers  # noqa: F401
+    from .controllers import networks, nn_io, controllers, policies  # noqa: F401
     from .evolution import evaluation, population, evolution, executor  # noqa: F401
 
 

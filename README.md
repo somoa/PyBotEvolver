@@ -65,9 +65,10 @@ Output folders follow the Java layout: `_arguments.conf`, `_fitness.log`,
 | Sensors | Nest, TeamNest, Prey, Robot, Light, RobotRGBColor, WallRay, PreyCarried, InNest, Compass, Position, NearRobot, DoubleParameter |
 | Actuators | TwoWheel, PreyPicker, RobotColor, RobotRGBColor |
 | Networks | CTRNNMultilayer, MultilayerPerceptron, Perceptron |
-| Controllers | NeuralNetwork, Dummy, RandomRobot |
-| Environments | Empty, RoundForage, TwoNestForage, GroupedPrey, DoubleLightPole, plus walls or a walled arena for any of them |
-| Evaluation | Foraging, SimpleForaging, StayAtDistanceToNest, PreyAggregation, TwoNestForaging |
+| Controllers | NeuralNetwork, Policy (a different policy per group of robots), Dummy, RandomRobot |
+| Policies | Network (evolved), SB3 and Torch (trained with RL), Constant, Random |
+| Environments | Empty, RoundForage, TwoNestForage, GroupedPrey, DoubleLightPole, Phototaxis, plus walls or a walled arena for any of them |
+| Evaluation | Foraging, SimpleForaging, StayAtDistanceToNest, PreyAggregation, TwoNestForaging, Phototaxis, Photophobia |
 | Evolution | Generational with MuLambda, MuPlusLambda and SimpleGA populations, increasing samples and steps |
 | Executors | Sequential, Parallel (multiprocessing; `Conillon` configs map here) |
 
@@ -96,6 +97,28 @@ Both share `ceiling`, `numberofobstacles`, `obstacleradius` and `obstaclemaxradi
 In a check run on the 8-core laptop, the aerial foraging swarm went from 0.8 prey in
 generation 0 to 9 prey by generation 50, at about 4 s per generation. The navigation
 robots learned to reach the target within 40 generations, at about 2.5 s per generation.
+
+## Deep reinforcement learning
+
+Controllers can also be trained with deep reinforcement learning, with any experiment's
+fitness function as the reward. Robots can be split into groups that each learn their own
+controller (heterogeneous swarms). See [`docs/rl.md`](docs/rl.md) and the Colab notebook
+[`notebooks/phototaxis_rl_colab.ipynb`](notebooks/phototaxis_rl_colab.ipynb).
+
+```bash
+pip install -e ".[rl]"            # Gymnasium, Stable-Baselines3, PyTorch, PettingZoo
+pybotevolver train-rl examples/phototaxis_rl.conf
+pybotevolver view runs/phototaxis_rl
+pybotevolver train-rl examples/heterogeneous_rl.conf   # two groups learning at once
+```
+
+| Class | Use |
+|---|---|
+| `pybotevolver.rl.RobotVecEnv` | Stable-Baselines3 vectorized environment: every robot of every world is one environment |
+| `pybotevolver.rl.RobotEnv` | `gymnasium.Env` with one world |
+| `pybotevolver.rl.RobotParallelEnv` | PettingZoo `ParallelEnv`, one agent per robot |
+| `pybotevolver.rl.MultiGroupPPO` | Trains several groups of robots at the same time |
+| `pybotevolver.rl.train_rl` | Trains from the `--rl` section of an experiment (also `pybotevolver train-rl`) |
 
 ## How it is fast
 

@@ -18,7 +18,17 @@ class EvaluationFunction:
         pass
 
     def get_fitness(self) -> np.ndarray:
+        """Fitness of every world, shape (worlds,)."""
         return self.fitness
+
+    def get_robot_fitness(self):
+        """Optional fitness of every robot, shape (worlds, robots), or None.
+
+        Functions that can score robots one by one return it here. Reinforcement learning
+        uses it to give each robot its own reward (``rewardsharing=robot``); evolution only
+        uses :meth:`get_fitness`.
+        """
+        return None
 
 
 @register("evaluation")
@@ -108,6 +118,52 @@ class TwoNestForagingEvaluationFunction(EvaluationFunction):
         s = self.simulator.world.stats
         a, b = s.get("foraged_a", 0.0), s.get("foraged_b", 0.0)
         return self.fitness + {"a": a, "b": b}.get(self.nest, a + b)
+
+
+@register("evaluation")
+class PhototaxisEvaluationFunction(EvaluationFunction):
+    """For a PhototaxisEnvironment: every step each robot scores how much of its starting
+    distance to the light it has covered (0 where it started, 1 on the light), minus
+    ``wallpenalty`` (0.5) while it touches a wall or another robot. Scores are divided by the
+    number of steps, so a robot that gets there sooner scores more. The world fitness is the
+    average over the active robots."""
+
+    def __init__(self, simulator, args):
+        super().__init__(simulator, args)
+        self.wall_penalty = args.float("wallpenalty", 0.5)
+        self.robot_fitness = np.zeros((simulator.world.E, simulator.world.N))
+
+    def _score(self, w, env) -> np.ndarray:
+        d = norm(w.robot_pos - w.light_pos[:, :1, :], w.java_math)
+        return np.clip(1 - d / env.start_distance, 0, 1)
+
+    def update(self, simulator):
+        w = simulator.world
+        s = self._score(w, simulator.environment) - self.wall_penalty * w.collided
+        self.robot_fitness += np.where(w.robot_active, s, 0.0) / w.steps
+
+    def get_robot_fitness(self):
+        return self.robot_fitness
+
+    def get_fitness(self):
+        active = self.simulator.world.robot_active
+        return self.fitness + self.robot_fitness.sum(-1) / np.maximum(active.sum(-1), 1)
+
+
+@register("evaluation")
+class PhotophobiaEvaluationFunction(PhototaxisEvaluationFunction):
+    """The opposite of phototaxis: every step each robot scores its distance to the light
+    divided by ``distance`` (default: the arena diagonal), up to 1, minus the same wall
+    penalty."""
+
+    def __init__(self, simulator, args):
+        super().__init__(simulator, args)
+        w = simulator.world
+        self.distance = args.float("distance", float(np.hypot(w.width, w.height)))
+
+    def _score(self, w, env):
+        d = norm(w.robot_pos - w.light_pos[:, :1, :], w.java_math)
+        return np.clip(d / self.distance, 0, 1)
 
 
 def create_evaluation(simulator, args: Args) -> EvaluationFunction:

@@ -13,7 +13,13 @@ pybotevolver posteval EXPERIMENT|FOLDER [--samples N] [--seed S] [--generation N
 pybotevolver info     EXPERIMENT
 pybotevolver bench    EXPERIMENT [--worlds N]
 pybotevolver convert  EXPERIMENT OUTPUT.yaml|OUTPUT.json|OUTPUT.conf
+pybotevolver train-rl EXPERIMENT [--output DIR] [--timesteps N] [--worlds N]
+                      [--trainer auto|sb3|multigroup|alternating] [--seed S] [--quiet]
 ```
+
+`train-rl` trains controllers with deep reinforcement learning instead of evolution; see
+[Deep reinforcement learning](rl.md). `view`, `posteval` and `info` also work on its output
+folders.
 
 `pybotevolver EXPERIMENT` with no subcommand means `evolve`. `python -m pybotevolver`
 works the same way.

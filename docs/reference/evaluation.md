@@ -16,6 +16,11 @@ samples.
 | `PreyAggregationEvaluationFunction` | EmptyEnvironment, RoundForage | Rewards robots for being close to each other (and to prey), averaged over steps. Robots that are colliding do not count. Keys: `robotdistance`, `robotpercentage`, `preydistance`, `preypercentage` (all default 1). |
 | `TwoNestForagingEvaluationFunction` | TwoNestForage | Food delivered to nest `a`, `b` or `both` (key `nest`, default both) |
 | `Navigation3DEvaluationFunction` | Navigation3D | Per step and robot: closeness to the target (1 at the target, 0 at the start distance), +1 inside the target, −`collisionpenalty` (default 1) while colliding. Averaged over robots and steps, so the best possible is about 2. |
+| `PhototaxisEvaluationFunction` | Phototaxis | Per step and robot: how much of its starting distance to the light the robot has covered (0 at the start, 1 on the light), minus `wallpenalty` (default 0.5) while colliding, divided by the number of steps. Averaged over the robots. Scores every robot separately (see below). |
+| `PhotophobiaEvaluationFunction` | Phototaxis | The opposite: per step and robot, the distance to the light divided by `distance` (default the arena diagonal), up to 1, minus the same wall penalty |
 | `EmptyEvaluationFunction` | any | Always 0. Useful for watching an environment. |
+
+Some functions also score each robot separately (`get_robot_fitness()`). Evolution only
+uses the total, but [reinforcement learning](../rl.md) can then give every robot its own reward.
 
 To write your own, see [Extending the simulator](../extending.md#a-new-fitness-function).

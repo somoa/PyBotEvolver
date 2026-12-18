@@ -35,6 +35,7 @@ class World:
         self.dims = 2
         self.ceiling = 0.0   # 3D: height of the ceiling (0 = none)
         self.boundary = 0.0  # 3D: radius of the cylindrical boundary (0 = none)
+        self.source_dir: Optional[str] = None  # folder of the experiment file (set by the Simulator)
 
         # robots (allocated by RobotSpec)
         self.N = 0
