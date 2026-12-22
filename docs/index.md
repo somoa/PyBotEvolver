@@ -34,6 +34,7 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 | Learn by doing, step by step | [Tutorial: your first evolution](tutorial.md) |
 | Understand the experiment file format | [Experiment files](experiment-files.md) |
 | Run, resume, replay and measure experiments | [Running experiments](running.md) |
+| Train and watch swarms in the browser, without programming | [Web app](web.md) |
 | Use flying robots and 3D worlds | [3D worlds](3d.md) |
 | Train controllers with deep reinforcement learning, or give groups of robots different controllers | [Deep reinforcement learning](rl.md) |
 | Script experiments from Python or a notebook | [Python API](python-api.md) |

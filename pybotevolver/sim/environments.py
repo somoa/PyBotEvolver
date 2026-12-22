@@ -10,6 +10,12 @@ from .kernels import round_forage_update
 from .world import World
 
 
+def random_in_disc(u: np.ndarray, radius: float) -> np.ndarray:
+    """Points spread evenly over a disc, from uniform numbers u[..., 0] and u[..., 1]."""
+    r, a = np.sqrt(u[..., 0]) * radius, u[..., 1] * 2 * np.pi
+    return np.stack([r * np.cos(a), r * np.sin(a)], -1)
+
+
 class Environment:
     def __init__(self, world: World, args: Args):
         self.world = world
@@ -49,6 +55,12 @@ class Environment:
             w.stats[name] = np.zeros(w.E)
         return w.stats[name]
 
+    def place_robots(self, pos: np.ndarray, orientation: np.ndarray) -> None:
+        """Move the robots that exist to ``pos`` (E, N, 2) with headings (E, N), in radians."""
+        w = self.world
+        w.robot_pos[:] = np.where(w.robot_active[..., None], pos, w.robot_pos)
+        w.robot_ori[:] = np.where(w.robot_active, orientation, w.robot_ori)
+
     def drop_prey_of_colliding_robots(self, new_positions) -> None:
         """Robots involved in a collision lose their prey, which is relocated."""
         w = self.world
@@ -68,6 +80,32 @@ class EmptyEnvironment(Environment):
 
 
 @register("environment")
+class ScatteredEnvironment(Environment):
+    """An empty arena where every robot starts at a random place with a random heading.
+
+    Parameters: ``margin`` (0.3, keeps the robots away from the edges), ``startradius`` (0; above
+    0 the robots start bunched up, within this distance of the centre), plus the usual
+    ``width``, ``height``, ``steps`` and ``arena``. Use it for tasks about the swarm itself,
+    such as aggregation and coverage.
+    """
+
+    def __init__(self, world, args):
+        super().__init__(world, args)
+        self.margin = args.float("margin", 0.3)
+        self.start_radius = args.float("startradius", 0.0)
+
+    def setup(self) -> None:
+        super().setup()
+        w = self.world
+        u = w.per_world_uniform((w.N, 3))
+        if self.start_radius > 0:
+            pos = random_in_disc(u, self.start_radius)
+        else:
+            pos = (u[..., :2] * 2 - 1) * (np.array([w.width / 2, w.height / 2]) - self.margin)
+        self.place_robots(pos, u[..., 2] * 2 * np.pi)
+
+
+@register("environment")
 class RoundForageEnvironment(Environment):
     PREY_RADIUS = 0.025
     PREY_MASS = 1.0
@@ -82,6 +120,8 @@ class RoundForageEnvironment(Environment):
             self.n_prey = int(density * np.pi * self.forage_limit ** 2 + 0.5)
         else:
             self.n_prey = args.int("numberofpreys", 20)
+        # radius of the disc around the nest centre where robots start (0: all at their x, y)
+        self.start_spread = args.float("startspread", 0.0)
 
     def _random_positions(self, u: np.ndarray) -> np.ndarray:
         radius = u[..., 0] * (self.forage_limit - self.nest_limit) + self.nest_limit
@@ -96,6 +136,9 @@ class RoundForageEnvironment(Environment):
         w.prey_active[:] = True
         w.add_nests(np.zeros((1, 2)), self.nest_limit)
         self.foraged = self.counter("foraged")
+        if self.start_spread > 0:
+            u = w.per_world_uniform((w.N, 3))
+            self.place_robots(random_in_disc(u, self.start_spread), u[..., 2] * 2 * np.pi)
 
     def update(self) -> None:
         w = self.world

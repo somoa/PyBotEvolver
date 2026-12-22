@@ -166,5 +166,103 @@ class PhotophobiaEvaluationFunction(PhototaxisEvaluationFunction):
         return np.clip(d / self.distance, 0, 1)
 
 
+class _PerRobotEvaluationFunction(EvaluationFunction):
+    """Base of functions that score every robot; the world fitness is the average robot."""
+
+    def __init__(self, simulator, args):
+        super().__init__(simulator, args)
+        self.robot_fitness = np.zeros((simulator.world.E, simulator.world.N))
+
+    def get_robot_fitness(self):
+        return self.robot_fitness
+
+    def get_fitness(self):
+        active = self.simulator.world.robot_active
+        return self.fitness + self.robot_fitness.sum(-1) / np.maximum(active.sum(-1), 1)
+
+
+@register("evaluation")
+class AggregationEvaluationFunction(_PerRobotEvaluationFunction):
+    """How close together the robots are. Every step a robot scores its closeness to each other
+    robot, averaged: 1 when touching it, falling to 0 at ``distance`` (2.0) metres. Scores are
+    divided by the number of steps, so the fitness is between 0 and 1."""
+
+    def __init__(self, simulator, args):
+        super().__init__(simulator, args)
+        self.distance = args.float("distance", 2.0)
+
+    def update(self, simulator):
+        w = simulator.world
+        touching = 2 * w.robot_radius
+        d = norm(w.robot_pos[:, :, None] - w.robot_pos[:, None, :], w.java_math)
+        other = w.robot_active[:, None, :] & w.robot_active[:, :, None] & ~np.eye(w.N, dtype=bool)[None]
+        close = np.clip(1 - (d - touching) / (self.distance - touching), 0, 1)
+        self.robot_fitness += np.where(other, close, 0.0).sum(-1) / np.maximum(other.sum(-1), 1) / w.steps
+
+
+@register("evaluation")
+class CoverageEvaluationFunction(_PerRobotEvaluationFunction):
+    """How much of the arena the swarm watches over. A robot covers the floor within ``radius``
+    (0.6) metres. Every step the swarm scores the covered floor divided by the most it could
+    cover (the whole arena, or the area of all its discs if that is smaller), averaged over the
+    steps. A spot near several robots counts only for the closest one."""
+
+    def __init__(self, simulator, args):
+        super().__init__(simulator, args)
+        w = simulator.world
+        self.radius = args.float("radius", 0.6)
+        cell = args.float("cell", 0.2)
+        nx, ny = max(1, int(round(w.width / cell))), max(1, int(round(w.height / cell)))
+        x = ((np.arange(nx) + 0.5) / nx - 0.5) * w.width
+        y = ((np.arange(ny) + 0.5) / ny - 0.5) * w.height
+        self.cells = np.stack(np.meshgrid(x, y, indexing="ij"), -1).reshape(-1, 2)
+        per_robot = np.pi * self.radius ** 2 / (w.width / nx * w.height / ny)
+        n = np.maximum(w.robot_active.sum(-1), 1)
+        self.share = np.minimum(per_robot, len(self.cells) / n)[:, None]  # cells of a perfect robot
+
+    def update(self, simulator):
+        from ..sim.kernels import nearest_cells
+        w = simulator.world
+        self.robot_fitness += nearest_cells(self.cells, w.robot_pos, w.robot_active, self.radius) / self.share / w.steps
+
+
+@register("evaluation")
+class GuidedForagingEvaluationFunction(EvaluationFunction):
+    """Prey delivered, plus hints that make foraging learnable step by step. Each robot scores
+    ``delivery`` (1) per prey it drops in the nest, and while it carries a prey it holds
+    ``pickup`` (0.2) plus up to ``carry`` (0.5) as it gets closer to the nest; it loses both if
+    it drops the prey elsewhere, so only deliveries pay in the long run. Meant as a
+    reinforcement learning reward: it scores every robot separately."""
+
+    def __init__(self, simulator, args):
+        super().__init__(simulator, args)
+        w = simulator.world
+        self.delivery = args.float("delivery", 1.0)
+        self.pickup = args.float("pickup", 0.2)
+        self.carry = args.float("carry", 0.5)
+        self.delivered = np.zeros((w.E, w.N))
+        self.holding = np.zeros((w.E, w.N))
+        self.was_carrying = np.zeros((w.E, w.N), dtype=bool)
+        self.foraged = np.zeros(w.E)
+
+    def update(self, simulator):
+        w, env = simulator.world, simulator.environment
+        d = norm(w.robot_pos, w.java_math)
+        carrying = w.carrying >= 0
+        total = np.array(w.stats.get("foraged", np.zeros(w.E)), dtype=float)
+        # share the prey that reached the nest in this step among the robots that dropped one there
+        dropped = self.was_carrying & ~carrying & (d < env.nest_limit + 2 * w.robot_radius)
+        self.delivered += np.where(dropped, ((total - self.foraged) / np.maximum(dropped.sum(-1), 1))[:, None], 0.0)
+        self.foraged = total
+        self.was_carrying = carrying
+        self.holding = np.where(carrying, self.pickup + self.carry * np.clip(1 - d / env.forage_limit, 0, 1), 0.0)
+
+    def get_robot_fitness(self):
+        return self.delivery * self.delivered + self.holding
+
+    def get_fitness(self):
+        return self.fitness + self.get_robot_fitness().sum(-1)
+
+
 def create_evaluation(simulator, args: Args) -> EvaluationFunction:
     return lookup("evaluation", args.classname() or "EmptyEvaluationFunction")(simulator, args)

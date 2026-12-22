@@ -25,6 +25,7 @@ The extras are:
 |---|---|---|
 | `viewer` | matplotlib, pillow | `pybotevolver view` |
 | `yaml` | pyyaml | `.yaml` experiment files |
+| `web` | torch | deep RL in the [web app](web.md) (`pybotevolver web` works without it, with evolution only) |
 | `dev` | pytest | running the tests |
 
 ## Check the installation

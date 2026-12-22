@@ -12,6 +12,7 @@ nav:
   - User guide:
       - Experiment files: experiment-files.md
       - Running experiments: running.md
+      - Web app: web.md
       - 3D worlds: 3d.md
       - Deep reinforcement learning: rl.md
       - Python API: python-api.md
