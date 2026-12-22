@@ -58,6 +58,7 @@ New evolutions do not need it.
 ## Not available
 
 * Aquatic drones, Raspberry Pi and Thymio hardware controllers, and the drone control console
+  (a simulated Thymio II is available as [`Thymio2Robot`](reference/robots.md#thymio2robot))
 * The Swing GUIs and the configuration editor
 * Distributed evaluation over a cluster (Conillon)
 * Co-evolution

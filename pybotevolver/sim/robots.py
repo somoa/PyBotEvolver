@@ -136,6 +136,9 @@ class Robot:
 
 @register("robot")
 class DifferentialDriveRobot(Robot):
+    #: default ``maxspeed`` of the TwoWheelActuator, m/s
+    max_wheel_speed = 0.1
+
     def __init__(self, world: World, args: Args):
         super().__init__(world, args)
         self.wheel_diameter = 0.05

@@ -34,7 +34,7 @@ class TwoWheelActuator(Actuator):
 
     def __init__(self, world, robot, aid, args):
         super().__init__(world, robot, aid, args)
-        self.max_speed = args.float("maxspeed", 0.1)
+        self.max_speed = args.float("maxspeed", getattr(robot, "max_wheel_speed", 0.1))
         self.noise = args.float("noise", self.NOISESTDEV)
         self.speed = np.zeros((world.E, world.N, 2))
 

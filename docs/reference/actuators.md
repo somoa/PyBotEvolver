@@ -5,12 +5,12 @@ network output that turns neuron activations (0 to 1) into commands.
 
 ## TwoWheelActuator
 
-Drives the two wheels of a `DifferentialDriveRobot`. Network output: 2 neurons (left,
+Drives the two wheels of a `DifferentialDriveRobot` or a `Thymio2Robot`. Network output: 2 neurons (left,
 right). A neuron at 0 means full speed backwards, 0.5 means stop and 1 means full speed forwards.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `maxspeed` | 0.1 | Maximum wheel speed, m/s |
+| `maxspeed` | 0.1 (Thymio II: 0.166) | Maximum wheel speed, m/s |
 | `noise` | 0.05 | Each speed is multiplied by (1 + noise × a normal random number) every step |
 
 ## PreyPickerActuator

@@ -41,6 +41,39 @@ A round ground robot with two wheels, similar to an e-puck. Use it with
 Each step the robot moves by `dt × (left + right) / 2` along its heading and turns by
 `dt × (right − left) / distancewheels` radians.
 
+## Thymio2Robot
+
+A [Thymio II](https://www.thymio.org) (aliases `Thymio2`, `ThymioRobot`, `Thymio`). It works like
+`DifferentialDriveRobot`, with the size and speed of the real robot, and needs a 2D environment.
+List its sensors and actuators as for any other robot:
+
+```text
+--robots
+    classname=Thymio2Robot,
+    sensors=(
+        ThymioProximitySensor_1=(classname=ThymioProximitySensor, id=1),
+        ThymioGroundSensor_2=(classname=ThymioGroundSensor, id=2)
+    ),
+    actuators=(
+        TwoWheelActuator_1=(classname=TwoWheelActuator, id=1)
+    )
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `radius` | 0.055 | Body radius in metres (the robot is 11 cm wide) |
+| `distancewheels` | 0.094 | Distance between the wheels |
+| `axleoffset` | 0.025 | How far the wheels sit behind the centre of the body. The robot turns about its wheels, so its nose swings. |
+
+[`TwoWheelActuator`](actuators.md#twowheelactuator) drives it at up to 0.166 m/s by default. Its own
+sensors are [`ThymioProximitySensor` and `ThymioGroundSensor`](sensors.md#thymio-ii-sensors). For the
+coloured top light, use `RobotRGBColorActuator`. The dimensions come from the Thymio II model of the
+[Enki](https://github.com/enki-community/enki) simulator.
+
+The body is a disc, a little rounder than the real robot. The buttons, microphone, accelerometer
+and infrared messages between robots are not modelled, and the real robot has no counterpart of
+sensors such as `LightTypeSensor` or `NestSensor`. See `examples/thymio.conf`.
+
 ## MultirotorRobot
 
 A flying robot with a spherical body (aliases `DroneRobot`, `QuadcopterRobot`). It needs

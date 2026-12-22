@@ -85,6 +85,31 @@ the average over its rays of `(range − d) / range`.
 
 Ray casting is the slowest sensor, so use few rays and cones when you can.
 
+## Thymio II sensors
+
+Made for [`Thymio2Robot`](robots.md#thymio2robot). 2D only.
+
+### ThymioProximitySensor
+
+The seven infrared sensors around a Thymio II, in the order of the real robot's
+`prox.horizontal`: front left, front middle-left, front middle, front middle-right, front right,
+back left, back right. Each sees walls, other robots and prey that nobody carries, and gives
+`(range − distance) / range` for the closest one, measured from the sensor. The real robot reports
+raw infrared intensities, which are not linear in the distance.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `range` | 0.14 | How far each sensor sees, in metres |
+| `angle` | 30 | Opening of each sensor, in degrees |
+| `numberofrays` | 5 | Rays per sensor (made odd, at least 3) |
+
+`evolvablerange`, `evolvableangle` and `evolvable` work as for the cone sensors.
+
+### ThymioGroundSensor
+
+The two sensors under the front of the robot (left, right). Each gives 1 while it is over a nest and 0
+elsewhere, as if the nest were painted on the floor.
+
 ## Other sensors
 
 | Sensor | Values | Meaning |
