@@ -149,6 +149,27 @@ divided by `crowd` (at most 1), and then `messagevalues` numbers from the closes
 | `noise` | 0.002 | Standard deviation of the measured distance, in metres |
 | `loss` | 0 | Chance that a message is lost, from 0 to 1 |
 
+## Crazyflie sensors
+
+Made for [`CrazyflieRobot`](robots.md#crazyflierobot). 3D only.
+
+### CrazyflieRangerSensor
+
+The laser distance sensors of two add-on boards of the real robot: front, back, left, right and up
+(Multi-ranger deck), then down (Flow deck). They see the floor, the ceiling, the boundary, obstacles,
+other robots and prey that nobody carries, and tilt with the robot. Each gives
+`(range − distance) / range`, measured from the centre of the robot.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `range` | 4 | How far each sensor sees, in metres |
+| `angle` | 27 | Opening of each sensor, in degrees. The floor, ceiling and boundary are measured along its middle only. |
+
+### CrazyflieVelocitySensor
+
+The robot's own speed forward, to its left and upward, divided by `maxspeed` (1 m/s) and kept between
+−1 and 1.
+
 ## Other sensors
 
 | Sensor | Values | Meaning |
