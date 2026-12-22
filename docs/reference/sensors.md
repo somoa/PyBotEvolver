@@ -110,6 +110,45 @@ raw infrared intensities, which are not linear in the distance.
 The two sensors under the front of the robot (left, right). Each gives 1 while it is over a nest and 0
 elsewhere, as if the nest were painted on the floor.
 
+## e-puck2 sensors
+
+Made for [`EPuck2Robot`](robots.md#epuck2robot). 2D only. They work like `ThymioProximitySensor`,
+with the same keys: rays that see walls, other robots and free prey, and give
+`(range − distance) / range`.
+
+| Sensor | Values | Default `range` | Default `angle` | Meaning |
+|---|---|---|---|---|
+| `EPuckProximitySensor` | 8 | 0.06 | 30 | The infrared sensors, in the order of the real robot's `prox0` to `prox7`: clockwise from the front right (−18°, −45°, −90°, −142°) round the back to the front left (142°, 90°, 45°, 18°) |
+| `EPuckDistanceSensor` | 1 | 2.0 | 25 | The long-range distance sensor at the front |
+
+## Kilobot sensors
+
+Made for [`KilobotRobot`](robots.md#kilobotrobot). 2D only. Neither can tell directions, as on the real robot.
+
+### KilobotLightSensor
+
+How bright the closest light is: `(range − distance) / range`, wherever it is. The sensor sits near
+the left edge of the body, so the reading changes a little as the robot turns.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `range` | 1.0 | How far away a light can be seen, in metres |
+| `change` | 0 | Above 0, adds a second value: how much brighter it is than this many seconds ago, from −1 to 1. 1 is the gain of walking straight to the light. It makes finding a light much easier to learn. |
+
+### KilobotNeighborSensor
+
+What the robot learns from the messages it hears (alias `KilobotNeighbourSensor`). Values: the
+closeness `(range − distance) / range` of the closest robot heard, the number of robots heard
+divided by `crowd` (at most 1), and then `messagevalues` numbers from the closest robot's message.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `range` | 0.1 | Communication range between the centres of two robots, in metres |
+| `messagevalues` | 0 | Numbers to read from the message. Needs a [`KilobotMessageActuator`](actuators.md#kilobotmessageactuator) that sends at least as many. |
+| `crowd` | 10 | Number of robots heard that reads as 1 |
+| `noise` | 0.002 | Standard deviation of the measured distance, in metres |
+| `loss` | 0 | Chance that a message is lost, from 0 to 1 |
+
 ## Other sensors
 
 | Sensor | Values | Meaning |

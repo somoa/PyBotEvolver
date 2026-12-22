@@ -34,6 +34,7 @@ class Thymio2Robot(DifferentialDriveRobot):
     """Thymio II. The body is a disc as wide as the robot, and the wheels sit behind its centre."""
 
     max_wheel_speed = MAX_SPEED
+    axle_offset = AXLE_OFFSET
 
     def __init__(self, world: World, args: Args):
         if world.dims != 2:
@@ -42,16 +43,6 @@ class Thymio2Robot(DifferentialDriveRobot):
             args.set("radius", str(RADIUS))
         super().__init__(world, args)
         self.distance_wheels = args.float("distancewheels", DISTANCE_WHEELS)
-        self.axle_offset = args.float("axleoffset", AXLE_OFFSET)
-
-    def move(self) -> None:
-        # the robot turns about its axle, so the body centre swings around it
-        w = self.world
-        before = w.robot_ori.copy()
-        super().move()
-        k = self.axle_offset
-        w.robot_pos[..., 0] += k * (np.cos(w.robot_ori) - np.cos(before))
-        w.robot_pos[..., 1] += k * (np.sin(w.robot_ori) - np.sin(before))
 
 
 # ----------------------------------------------------------------------------- sensors
@@ -126,16 +117,19 @@ _proximity = _maybe_jit(_proximity_py)
 class ThymioProximitySensor(ConeTypeSensor):
     """The seven infrared sensors of a Thymio II, in the order of its ``prox.horizontal``: five at
     the front from left to right, then back left and back right. They see walls, other robots and
-    prey that nobody carries, with the same closeness value as the other cone sensors."""
+    prey that nobody carries, with the same closeness value as the other cone sensors.
 
+    Subclasses model other robots' sensors with their own places, angles and defaults."""
+
+    RANGE, OPENING = 0.14, 30.0  # defaults, in metres and degrees
     ANGLES = np.radians([40.0, 20.0, 0.0, -20.0, -40.0, 180.0, 180.0])
     PLACES = np.array([(0.0620, 0.0485), (0.0750, 0.0255), (0.0795, 0.0), (0.0750, -0.0255), (0.0620, -0.0485),
                        (-0.0295, 0.0295), (-0.0295, -0.0295)]) - (AXLE_OFFSET, 0.0)
 
     def __init__(self, world: World, robot, sid: int, args: Args):
         if world.dims != 2:
-            raise ValueError("ThymioProximitySensor needs a 2D environment")
-        for key, value in (("range", 0.14), ("angle", 30.0)):
+            raise ValueError(f"{type(self).__name__} needs a 2D environment")
+        for key, value in (("range", self.RANGE), ("angle", self.OPENING)):
             if key not in args:
                 args.set(key, value)
         super().__init__(world, robot, sid, args)
