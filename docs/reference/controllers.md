@@ -74,6 +74,8 @@ network=(
 | `MultiNeuronRobotColorNNOutput` | `numberofcolors` | RobotColorActuator |
 | `RobotRGBColorNNOutput` | 1 per channel | RobotRGBColorActuator |
 | `MultirotorNNOutput` | 3 | MultirotorActuator |
+| `KilobotMotorNNOutput` | 2 | KilobotMotorActuator |
+| `KilobotMessageNNOutput` | `values` | KilobotMessageActuator |
 | `FixedNNOutput` | same as the wrapped output | Feeds a constant `value` to another output, which then takes no part in evolution |
 
 A fixed output wraps the real one:

@@ -5,12 +5,12 @@ network output that turns neuron activations (0 to 1) into commands.
 
 ## TwoWheelActuator
 
-Drives the two wheels of a `DifferentialDriveRobot` or a `Thymio2Robot`. Network output: 2 neurons (left,
+Drives the two wheels of a `DifferentialDriveRobot`, a `Thymio2Robot` or an `EPuck2Robot`. Network output: 2 neurons (left,
 right). A neuron at 0 means full speed backwards, 0.5 means stop and 1 means full speed forwards.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `maxspeed` | 0.1 (Thymio II: 0.166) | Maximum wheel speed, m/s |
+| `maxspeed` | 0.1 (Thymio II: 0.166, e-puck2: 0.154) | Maximum wheel speed, m/s |
 | `noise` | 0.05 | Each speed is multiplied by (1 + noise × a normal random number) every step |
 
 ## PreyPickerActuator
@@ -37,6 +37,28 @@ colour is used and the highest wins. The colours are red, green, blue, light gra
 
 Sets the body colour channel by channel. Network output: one neuron per channel in
 `mode` (default `rgb`).
+
+## KilobotMotorActuator
+
+Powers the two vibration motors of a `KilobotRobot`. Network output: 2 neurons (left, right), where
+0 is off and 1 is full power. Both motors together walk forward. The left one alone turns the robot
+left about its left rear leg, and the right one turns it right. It cannot go backwards.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `maxspeed` | 0.01 | Speed with both motors at full power, m/s |
+| `maxturn` | 45 | Turning speed with one motor at full power, degrees per second |
+| `noise` | 0.05 | Multiplicative noise on the power of each motor |
+
+## KilobotMessageActuator
+
+Broadcasts numbers to the robots nearby, which hear them with a
+[`KilobotNeighborSensor`](sensors.md#kilobotneighborsensor) at the next step. Network output: one
+neuron per number. Nothing gives the numbers a meaning beforehand: training decides it.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `values` | 1 | Numbers per message, 1 to 9. Each is sent as one byte, as in the 9-byte messages of a real Kilobot. |
 
 ## MultirotorActuator
 

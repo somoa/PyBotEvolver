@@ -16,7 +16,7 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 
 ## What you can do with it
 
-* Evolve controllers for swarms of ground robots (two-wheeled, e-puck-like or Thymio II) or flying
+* Evolve controllers for swarms of ground robots (two-wheeled, Thymio II, e-puck2 or Kilobot) or flying
   robots in 3D.
 * Use the built-in tasks: foraging, going to a nest, aggregation, two-team foraging,
   light poles, walled arenas, aerial foraging and 3D obstacle navigation.

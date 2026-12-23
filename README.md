@@ -67,9 +67,9 @@ Output folders follow the Java layout: `_arguments.conf`, `_fitness.log`,
 
 | Kind | Components |
 |---|---|
-| Robots | DifferentialDriveRobot, Thymio2Robot |
-| Sensors | Nest, TeamNest, Prey, Robot, Light, RobotRGBColor, WallRay, PreyCarried, InNest, Compass, Position, NearRobot, DoubleParameter, ThymioProximity, ThymioGround |
-| Actuators | TwoWheel, PreyPicker, RobotColor, RobotRGBColor |
+| Robots | DifferentialDriveRobot, Thymio2Robot, EPuck2Robot, KilobotRobot |
+| Sensors | Nest, TeamNest, Prey, Robot, Light, RobotRGBColor, WallRay, PreyCarried, InNest, Compass, Position, NearRobot, DoubleParameter, ThymioProximity, ThymioGround, EPuckProximity, EPuckDistance, KilobotLight, KilobotNeighbor |
+| Actuators | TwoWheel, PreyPicker, RobotColor, RobotRGBColor, KilobotMotor, KilobotMessage |
 | Networks | CTRNNMultilayer, MultilayerPerceptron, Perceptron |
 | Controllers | NeuralNetwork, Policy (a different policy per group of robots), Dummy, RandomRobot |
 | Policies | Network (evolved), SB3 and Torch (trained with RL), Constant, Random |

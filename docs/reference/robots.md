@@ -37,6 +37,7 @@ A round ground robot with two wheels, similar to an e-puck. Use it with
 | Key | Default | Meaning |
 |---|---|---|
 | `distancewheels` | the diameter | Distance between the wheels, which sets how fast it turns |
+| `axleoffset` | 0 | How far the wheels sit behind the centre of the body |
 
 Each step the robot moves by `dt × (left + right) / 2` along its heading and turns by
 `dt × (right − left) / distancewheels` radians.
@@ -73,6 +74,74 @@ coloured top light, use `RobotRGBColorActuator`. The dimensions come from the Th
 The body is a disc, a little rounder than the real robot. The buttons, microphone, accelerometer
 and infrared messages between robots are not modelled, and the real robot has no counterpart of
 sensors such as `LightTypeSensor` or `NestSensor`. See `examples/thymio.conf`.
+
+## EPuck2Robot
+
+An [e-puck2](https://www.gctronic.com/doc/index.php/e-puck2) (aliases `EPuck2`, `EPuckRobot`,
+`EPuck`). It works like `DifferentialDriveRobot`, with the size and speed of the real robot, and
+needs a 2D environment.
+
+```text
+--robots
+    classname=EPuck2Robot,
+    numberofrobots=5,
+    sensors=(
+        EPuckProximitySensor_1=(classname=EPuckProximitySensor, id=1),
+        EPuckDistanceSensor_2=(classname=EPuckDistanceSensor, id=2)
+    ),
+    actuators=(
+        TwoWheelActuator_1=(classname=TwoWheelActuator, id=1)
+    )
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `radius` | 0.035 | Body radius in metres |
+| `distancewheels` | 0.053 | Distance between the wheels |
+
+[`TwoWheelActuator`](actuators.md#twowheelactuator) drives it at up to 0.154 m/s by default. Its own
+sensors are [`EPuckProximitySensor` and `EPuckDistanceSensor`](sensors.md#e-puck2-sensors). For the
+coloured lights, use `RobotRGBColorActuator`. Size, speed and sensor ranges are GCtronic's; the
+places of the infrared sensors come from the [Enki](https://github.com/enki-community/enki)
+simulator. The camera, microphones, accelerometer and ground sensor extension are not modelled.
+See `examples/epuck2.conf`.
+
+## KilobotRobot
+
+A [Kilobot](https://en.wikipedia.org/wiki/Kilobot) (alias `Kilobot`), a 3.3 cm robot made for very
+large swarms. It stands on three stiff legs and is pushed along by two vibration motors, so it is
+slow (1 cm/s) and cannot go backwards. It needs a 2D environment, and
+[`KilobotMotorActuator`](actuators.md#kilobotmotoractuator) instead of `TwoWheelActuator`.
+
+```text
+--robots
+    classname=KilobotRobot,
+    numberofrobots=50,
+    sensors=(
+        KilobotLightSensor_1=(classname=KilobotLightSensor, change=1, id=1),
+        KilobotNeighborSensor_2=(classname=KilobotNeighborSensor, messagevalues=1, id=2)
+    ),
+    actuators=(
+        KilobotMotorActuator_1=(classname=KilobotMotorActuator, id=1),
+        KilobotMessageActuator_2=(classname=KilobotMessageActuator, values=1, id=2)
+    )
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `radius` | 0.0165 | Body radius in metres |
+| `distancewheels` | 0.025 | Distance between the two rear legs |
+| `axleoffset` | 0.0092 | How far the rear legs sit behind the centre of the body |
+
+A real Kilobot knows only the ambient light and the distance to the robots it hears, never a
+direction: see [Kilobot sensors](sensors.md#kilobot-sensors). Sensors such as `RobotSensor` tell it
+more than the real robot can know. For its coloured light, use `RobotRGBColorActuator`.
+
+Use small arenas (under a metre) and long trials: crossing 50 cm takes 50 seconds, or 500 steps.
+Speeds and ranges come from Rubenstein et al., "Kilobot: A low cost scalable robot system for
+collective behaviors" (ICRA 2012), and the body from the
+[ARGoS](https://github.com/ilpincy/argos3-kilobot) simulator. Real Kilobots also differ from each
+other in how straight they walk, which is not modelled. See `examples/kilobot.conf`.
 
 ## MultirotorRobot
 
