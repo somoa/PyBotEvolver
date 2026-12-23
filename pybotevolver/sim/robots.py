@@ -136,15 +136,26 @@ class Robot:
 
 @register("robot")
 class DifferentialDriveRobot(Robot):
+    #: default ``maxspeed`` of the TwoWheelActuator, m/s
+    max_wheel_speed = 0.1
+    #: how far the wheel axle sits behind the centre of the body, in metres
+    axle_offset = 0.0
+
     def __init__(self, world: World, args: Args):
         super().__init__(world, args)
         self.wheel_diameter = 0.05
         self.distance_wheels = args.float("distancewheels", self.diameter)
+        self.axle_offset = args.float("axleoffset", self.axle_offset)
 
     def move(self) -> None:
         w = self.world
+        k = self.axle_offset
+        before = w.robot_ori.copy() if k else None
         move_ddr(w.robot_pos, w.robot_ori, w.wheel, w.stop_timestep, w.robot_active, float(w.dt),
                  float(self.distance_wheels))
+        if k:  # the robot turns about its axle, so the body centre swings around it
+            w.robot_pos[..., 0] += k * (np.cos(w.robot_ori) - np.cos(before))
+            w.robot_pos[..., 1] += k * (np.sin(w.robot_ori) - np.sin(before))
 
     def set_wheel_speed(self, left: np.ndarray, right: np.ndarray, mask: Optional[np.ndarray] = None) -> None:
         w = self.world

@@ -106,7 +106,7 @@ least `mindistance` from it, with a random heading. Use with `LightTypeSensor` a
 ## 3D environments
 
 3D environments have a floor (z = 0), a ceiling, a cylindrical boundary and optional
-floating spherical obstacles. Use them with `MultirotorRobot`. See [3D worlds](../3d.md)
+floating spherical obstacles. Use them with `MultirotorRobot` or `CrazyflieRobot`. See [3D worlds](../3d.md)
 for a guide.
 
 | Key | Default | Meaning |

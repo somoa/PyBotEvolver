@@ -58,9 +58,9 @@ class MultirotorActuator(Actuator):
 
     def __init__(self, world, robot, aid, args):
         super().__init__(world, robot, aid, args)
-        self.max_speed = args.float("maxspeed", 0.2)
+        self.max_speed = args.float("maxspeed", getattr(robot, "max_speed", 0.2))
         self.max_turn = np.radians(args.float("maxturn", 90.0))
-        self.max_climb = args.float("maxclimb", 0.1)
+        self.max_climb = args.float("maxclimb", getattr(robot, "max_climb", 0.1))
         self.noise = args.float("noise", 0.05)
         self.command = np.zeros((world.E, world.N, 3))
         self.scale = np.array([self.max_speed, self.max_turn, self.max_climb])
