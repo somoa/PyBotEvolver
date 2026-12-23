@@ -252,6 +252,25 @@ def test_train_watch_and_test(client, method, controllers, robot):
     assert conf["--robots"].int("numberofrobots") == 4
 
 
+@pytest.mark.parametrize("selection", ["best", "tournament", "novelty", "map"])
+def test_every_selection_gives_a_behaviour_map(client, selection):
+    rid = client.train(dict(task="light", world=dict(duration=10, robots=2), training=dict(TINY["evolution"], selection=selection)))
+    run = client.wait(rid, "done", "failed")
+    assert run["state"] == "done", run["reason"]
+    k = run["rows"][-1]["k"]
+    m = client(f"/api/runs/{rid}/map?checkpoint={k}")
+    assert m["bins"] == [10, 10] and m["cells"]
+    x, y, score = m["cells"][-1]
+    assert score <= m["cells"][0][2]
+    at = f"checkpoint={k}&cell={x},{y}"
+    assert client(f"/api/runs/{rid}/replay?{at}")["robots"] == 2
+    assert client(f"/api/runs/{rid}/test?{at}")["layouts"] == 50
+    empty = next(f"{i},{j}" for i in range(10) for j in range(10) if [i, j] not in [c[:2] for c in m["cells"]])
+    assert client.status(f"/api/runs/{rid}/replay?checkpoint={k}&cell={empty}") == 404
+    assert client.status(f"/api/runs/{rid}/replay?checkpoint={k}&cell=x") == 400
+    assert client.status(f"/api/runs/{rid}/map?checkpoint=999") == 404
+
+
 def test_queue_stop_and_ownership(client, server):
     long = dict(task="gather", training=dict(population=200, generations=200))
     first, second = client.train(long), client.train(long)

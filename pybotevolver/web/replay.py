@@ -30,14 +30,38 @@ VALUE_LABELS = {"PreyCarriedSensor": (["carrying"], [0]),
                 "CrazyflieVelocitySensor": (["forward", "left", "up"], [1, 1, 1])}
 
 
-def checkpoint_config(folder: str, setup: Dict[str, Any], checkpoint: int):
-    """(config, genome) of the controller a run had at ``checkpoint``."""
+def _population(folder: str, checkpoint: int) -> str:
+    path = os.path.join(folder, "populations", f"population{int(checkpoint)}.npz")
+    if not os.path.exists(path):
+        raise LookupError("That generation is not available")
+    return path
+
+
+def behaviour_map(folder: str, setup: Dict[str, Any], checkpoint: int):
+    """The best network for each kind of behaviour, among those tested up to ``checkpoint``."""
+    from ..experiment import map_from_file
+    if setup["method"] != "evolution":
+        raise LookupError("Only evolution has a behaviour map")
+    try:
+        return map_from_file(_population(folder, checkpoint))
+    except ValueError:  # trained before there were maps
+        raise LookupError("This run has no behaviour map")
+
+
+def describe_map(m) -> Dict[str, Any]:
+    """What the page needs to draw a behaviour map: ``cells`` lists [column, row, score]."""
+    return dict(bins=list(m.bins), cells=[[*c, round(float(m.fitness[c]), 5)] for c in m.cells()])
+
+
+def checkpoint_config(folder: str, setup: Dict[str, Any], checkpoint: int, bmap=None, cell=None):
+    """(config, genome) of the controller a run had at ``checkpoint``: the best one, or the one in
+    a ``cell`` of its behaviour map ``bmap``."""
     cfg = load_config(os.path.join(folder, "_arguments.conf"))
+    if cell is not None:
+        return cfg, bmap.genome(cell)
     if setup["method"] == "evolution":
         from ..evolution.population import Population
-        path = os.path.join(folder, "populations", f"population{int(checkpoint)}.npz")
-        if not os.path.exists(path):
-            raise LookupError("That generation is not available")
+        path = _population(folder, checkpoint)
         return cfg, Population.load(path).best_genome
     from ..rl.train import set_group_policy
     for g in group_names(setup):

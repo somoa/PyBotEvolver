@@ -21,8 +21,57 @@ def evolve(config: Config, quiet: bool = False, executor=None):
 def best_genome(config: Config, generation: Optional[int] = None) -> Optional[np.ndarray]:
     """Best genome of the population referenced by ``--population load=...`` or found in
     the ``--output`` folder (latest generation, or ``generation``)."""
-    _ensure_loaded()
     from .evolution.population import Population
+    path = _population_path(config, generation)
+    if path is None:
+        return None
+    pop = Population.load(path)
+    if pop.best_genome is not None:
+        return pop.best_genome
+    return pop.genomes[0]
+
+
+def behaviour_map(config: Config, generation: Optional[int] = None, bins=None):
+    """The :class:`~pybotevolver.evolution.diversity.BehaviourMap` of a saved run that has a
+    ``--behaviour`` section: the best controller found for each kind of behaviour.
+
+    A MAP-Elites run keeps this map itself. For other algorithms it is put together from every genome
+    tested up to ``generation`` (default: the last), with ``bins`` parts per behaviour value (10).
+    Those scores come from different samples, so they favour lucky genomes a little."""
+    from .evolution.behaviour import behaviour_args, behaviour_names
+    path = _population_path(config, generation)
+    if path is None:
+        raise FileNotFoundError("No evolved population found")
+    return map_from_file(path, bins, behaviour_names(config) if behaviour_args(config) is not None else None)
+
+
+def map_from_file(path: str, bins=None, names=None):
+    """:func:`behaviour_map` of the run that saved the population file ``path``, up to that file."""
+    from .evolution.diversity import BehaviourMap, parse_bins
+    from .evolution.population import Population
+    from .evolution.storage import population_files
+    pop = Population.load(path)
+    if getattr(pop, "map", None) is not None:
+        if bins is not None:
+            raise ValueError("The bins of a MAP-Elites run are fixed; bins is for other algorithms")
+        return pop.map
+    if not pop.behaviours.size:
+        raise ValueError("This run did not record behaviours. Add a --behaviour section and evolve again")
+    dims = pop.behaviours.shape[1]
+    if bins is not None and not isinstance(bins, (int, str)):
+        bins = ";".join(str(b) for b in bins)
+    out = BehaviourMap(parse_bins(None if bins is None else str(bins), dims), pop.genome_length, names)
+    for g, f in population_files(os.path.dirname(path)):
+        if g <= pop.generation:
+            p = Population.load(f)
+            if p.behaviours.shape[1:] == (dims,):
+                out.add(p.genomes, p.fitness, p.behaviours)
+    return out
+
+
+def _population_path(config: Config, generation: Optional[int]) -> Optional[str]:
+    """File of the generation to load, or None if there is none."""
+    _ensure_loaded()
     from .evolution.storage import latest_population, resolve_population_path
     pop_args = config.get("--population")
     path = None
@@ -38,12 +87,7 @@ def best_genome(config: Config, generation: Optional[int] = None) -> Optional[np
                 path = os.path.join(folder, "populations", f"population{generation}.npz")
             else:
                 path = latest_population(folder)
-    if path is None or not os.path.exists(path):
-        return None
-    pop = Population.load(path)
-    if pop.best_genome is not None:
-        return pop.best_genome
-    return pop.genomes[0]
+    return path if path is not None and os.path.exists(path) else None
 
 
 def make_simulator(config: Config, seeds: Sequence[int] = None, genome: Optional[np.ndarray] = None,

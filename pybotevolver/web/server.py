@@ -8,8 +8,9 @@
     GET    /api/runs/ID?since=N       state and progress rows from N on
     POST   /api/runs/ID/stop
     DELETE /api/runs/ID
-    GET    /api/runs/ID/replay?checkpoint=K&seed=S&robots=N
-    GET    /api/runs/ID/test?checkpoint=K&robots=N
+    GET    /api/runs/ID/replay?checkpoint=K&seed=S&robots=N&cell=C,R
+    GET    /api/runs/ID/test?checkpoint=K&robots=N&cell=C,R
+    GET    /api/runs/ID/map?checkpoint=K   behaviour map of an evolution
     GET    /api/runs/ID/experiment    the run as an experiment file
 
 A visitor is whoever sends the same ``X-Visitor`` header, a random string the page keeps in
@@ -48,6 +49,7 @@ class App:
     def __init__(self, manager: RunManager):
         self.runs = manager
         self.cache = replay.Cache()
+        self.maps = replay.Cache(16)
         self.rl = rl_available()
 
     def warm_up(self) -> None:
@@ -85,29 +87,40 @@ class App:
         d = self.runs.describe(r, client)  # the state first: a finished run has all its rows
         return dict(d, since=since, rows=r.progress(since))
 
-    def _controller(self, rid, checkpoint):
+    def _map(self, rid, checkpoint):
         r = self.runs.get(rid)
-        setup = r.setup
+        return self.maps.get((rid, checkpoint), lambda: replay.behaviour_map(r.folder, r.setup, checkpoint))
+
+    def map(self, rid, checkpoint):
         try:
-            return setup, replay.checkpoint_config(r.folder, setup, checkpoint)
+            return replay.describe_map(self._map(rid, checkpoint))
         except (LookupError, FileNotFoundError) as e:
             raise RunError(str(e), 404)
 
-    def replay(self, rid, checkpoint, seed, robots):
+    def _controller(self, rid, checkpoint, cell):
+        r = self.runs.get(rid)
+        setup = r.setup
+        try:
+            bmap = self._map(rid, checkpoint) if cell else None
+            return setup, replay.checkpoint_config(r.folder, setup, checkpoint, bmap, cell)
+        except (LookupError, FileNotFoundError) as e:
+            raise RunError(str(e), 404)
+
+    def replay(self, rid, checkpoint, seed, robots, cell=None):
         self.runs.get(rid)
 
         def make():
-            setup, (cfg, genome) = self._controller(rid, checkpoint)
+            setup, (cfg, genome) = self._controller(rid, checkpoint, cell)
             return replay.record(cfg, genome, seed, setup, robots)
-        return self.cache.get(("replay", rid, checkpoint, seed, robots), make)
+        return self.cache.get(("replay", rid, checkpoint, seed, robots, cell), make)
 
-    def test(self, rid, checkpoint, robots):
+    def test(self, rid, checkpoint, robots, cell=None):
         self.runs.get(rid)
 
         def make():
-            _, (cfg, genome) = self._controller(rid, checkpoint)
+            _, (cfg, genome) = self._controller(rid, checkpoint, cell)
             return replay.test(cfg, genome, robots)
-        return self.cache.get(("test", rid, checkpoint, robots), make)
+        return self.cache.get(("test", rid, checkpoint, robots, cell), make)
 
     def experiment(self, rid):
         return build_config(self.runs.get(rid).setup, output=f"runs/{rid}", workers=0).to_conf()
@@ -241,11 +254,18 @@ class Handler(BaseHTTPRequestHandler):
                 if not what:
                     return self._json(app.run(rid, client, integer("since", 0, 0, 10 ** 9)))
                 robots = integer("robots", None, 1, 40)
+                cell = query.get("cell", [None])[0]
+                if cell is not None:
+                    if not re.fullmatch(r"\d{1,3},\d{1,3}", cell):
+                        raise RunError("cell must be a column and a row, such as 3,7")
+                    cell = tuple(int(x) for x in cell.split(","))
+                if what == "map":
+                    return self._json(app.map(rid, integer("checkpoint", 0, 0, 10 ** 6)))
                 if what == "replay":
                     return self._json(app.replay(rid, integer("checkpoint", 0, 0, 10 ** 6),
-                                                 integer("seed", 1, 0, MAX_SEED), robots))
+                                                 integer("seed", 1, 0, MAX_SEED), robots, cell))
                 if what == "test":
-                    return self._json(app.test(rid, integer("checkpoint", 0, 0, 10 ** 6), robots))
+                    return self._json(app.test(rid, integer("checkpoint", 0, 0, 10 ** 6), robots, cell))
                 if what == "experiment":
                     return self._send(app.experiment(rid).encode(), "text/plain; charset=utf-8",
                                       extra=[("Content-Disposition", f'attachment; filename="swarm-{rid}.conf"')])

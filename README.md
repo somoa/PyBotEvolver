@@ -9,7 +9,8 @@ Java version because it simulates many worlds at once and evaluates them on all 
 evolving a robot that drives to a light
 ([`phototaxis_evolution_colab.ipynb`](notebooks/phototaxis_evolution_colab.ipynb)) and training
 the same robot with deep reinforcement learning
-([`phototaxis_rl_colab.ipynb`](notebooks/phototaxis_rl_colab.ipynb)).
+([`phototaxis_rl_colab.ipynb`](notebooks/phototaxis_rl_colab.ipynb)), and finding many different
+solutions with novelty search and MAP-Elites ([`diversity_colab.ipynb`](notebooks/diversity_colab.ipynb)).
 
 **Or run the web app:** `pybotevolver web` opens the Swarm Lab, a page where you choose a swarm
 task, train it with evolution or deep reinforcement learning, and watch the robots learn. No
@@ -36,6 +37,7 @@ pybotevolver evolve examples/forage.conf --output runs/forage
 pybotevolver view runs/forage                 # replay the best controller so far
 pybotevolver view runs/forage --save forage.gif
 pybotevolver posteval runs/forage --samples 100
+pybotevolver map runs/detour                  # different solutions of a MAP-Elites run
 pybotevolver info examples/forage.conf        # sensors, actuators, genome length
 pybotevolver bench examples/forage.conf       # simulation speed on one core
 pybotevolver convert examples/forage.conf forage.yaml
@@ -79,7 +81,7 @@ Output folders follow the Java layout: `_arguments.conf`, `_fitness.log`,
 | Policies | Network (evolved), SB3 and Torch (trained with RL), Constant, Random |
 | Environments | Empty, Scattered, RoundForage, TwoNestForage, GroupedPrey, DoubleLightPole, Phototaxis, plus walls or a walled arena for any of them |
 | Evaluation | Foraging, SimpleForaging, StayAtDistanceToNest, PreyAggregation, TwoNestForaging, Phototaxis, Photophobia, Aggregation, Coverage, GuidedForaging |
-| Evolution | Generational with MuLambda, MuPlusLambda and SimpleGA populations, increasing samples and steps |
+| Evolution | Generational with MuLambda, MuPlusLambda, SimpleGA, NoveltySearch and MapElites populations, increasing samples and steps |
 | Executors | Sequential, Parallel (multiprocessing; `Conillon` configs map here) |
 
 Not ported: aquatic drones, Raspberry Pi and Thymio hardware code, Blender export, the

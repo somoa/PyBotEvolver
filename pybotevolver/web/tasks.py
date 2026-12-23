@@ -248,8 +248,13 @@ def _hover_params(r):
 GROUND = [r["id"] for r in ROBOTS if not r.get("flies")]
 # a Kilobot hears others only within 10 cm, too little to gather from afar, and cannot carry anything
 WHEELED = [r for r in GROUND if r != "kilobot"]
+# traits: the two behaviour features (see evolution/behaviour.py) that make up a task's behaviour map
+SPEED = dict(feature="speed", label="speed", low="slow", high="fast")
+TURNING = dict(feature="turning", label="turning", low="straight", high="turning a lot")
+EXPLORED = dict(feature="explored", label="floor visited", low="staying around", high="visiting everything")
+HEIGHT = dict(feature="height", label="height", low="flying low", high="flying high")
 TASKS: List[Dict[str, Any]] = [
-    dict(id="light", name="Find the light", build=_light, score="Light score", score_max=1, reward_scale=30,
+    dict(id="light", name="Find the light", build=_light, traits=[SPEED, TURNING], score="Light score", score_max=1, reward_scale=30,
          about="A lamp is placed at random. Each robot feels how bright it is and steers towards it, or away from it.",
          scoring="How much of its starting distance to the lamp each robot has covered, averaged over the trial. "
                  "Touching a wall or another robot costs points. When avoiding the lamp, distance from it scores instead.",
@@ -257,7 +262,7 @@ TASKS: List[Dict[str, Any]] = [
                 "Switch off what the robots sense of each other and train again. Do collisions get worse?",
                 "Switch the goal to avoiding the light and find where the robots hide."],
          params=_light_params, robots=GROUND),
-    dict(id="gather", name="Gather together", build=_gather, score="Closeness", score_max=1, reward_scale=30,
+    dict(id="gather", name="Gather together", build=_gather, traits=[SPEED, TURNING], score="Closeness", score_max=1, reward_scale=30,
          about="Robots start scattered and can only sense each other. Nobody is told where to meet.",
          scoring="How close each robot is to the others, averaged over the trial. 1 would mean everybody touching "
                  "everybody all the time.",
@@ -265,7 +270,7 @@ TASKS: List[Dict[str, Any]] = [
                 "Test the trained controller with 20 robots. Does the rule still work?",
                 "Compare a network with memory to one without it."],
          params=_gather_params, robots=WHEELED),
-    dict(id="spread", name="Spread out", build=_spread, score="Coverage", score_max=1, reward_scale=30,
+    dict(id="spread", name="Spread out", build=_spread, traits=[SPEED, TURNING], score="Coverage", score_max=1, reward_scale=30,
          about="Robots start bunched up. Each one watches a circle of floor around it, and the swarm should watch as much of the arena as it can.",
          scoring="Floor being watched, divided by the most this swarm could watch, averaged over the trial. "
                  "Overlapping circles count once.",
@@ -273,14 +278,14 @@ TASKS: List[Dict[str, Any]] = [
                 "Test the trained controller with twice as many robots.",
                 "Make every robot watch a bigger circle, then train again. Do they keep further apart?"],
          params=_spread_params, robots=GROUND),
-    dict(id="forage", name="Collect food", build=_forage, score="Items delivered", score_max=None, reward_scale=20,
+    dict(id="forage", name="Collect food", build=_forage, traits=[SPEED, EXPLORED], score="Items delivered", score_max=None, reward_scale=20,
          about="Food lies around a nest. Robots have to find an item, pick it up, carry it home and drop it, again and again.",
          scoring="Number of items the whole swarm brings to the nest in one trial. Each delivered item reappears elsewhere.",
          ideas=["This is the hardest task here. Compare how evolution and deep RL get their first delivery.",
                 "Shorten the food sensor. How do the robots search?",
                 "Test with more and more robots. When does adding robots stop helping?"],
          params=_forage_params, robots=WHEELED),
-    dict(id="cross", name="Cross the obstacles", build=_cross, score="Flight score", score_max=2, reward_scale=30,
+    dict(id="cross", name="Cross the obstacles", build=_cross, traits=[SPEED, HEIGHT], score="Flight score", score_max=2, reward_scale=30,
          about="Balls float between the robots and a green target. Each robot senses where the target is, how fast it "
                "flies and how close things are, and has to get there without touching anything.",
          scoring="How much of the way to the target each robot has covered, plus 1 while it is inside the target, "
@@ -289,7 +294,7 @@ TASKS: List[Dict[str, Any]] = [
                 "Switch off the distance sensors and train again. How often do the robots touch something?",
                 "Test the trained controller with 10 robots. Do they get in each other's way at the target?"],
          params=_cross_params, robots=["crazyflie"]),
-    dict(id="hover", name="Collect floating food", build=_hover, score="Items delivered", score_max=None, reward_scale=20,
+    dict(id="hover", name="Collect floating food", build=_hover, traits=[SPEED, HEIGHT], score="Items delivered", score_max=None, reward_scale=20,
          about="Food floats in the air around a nest. Robots have to fly to an item, pick it up, carry it into the nest "
                "and drop it, again and again.",
          scoring="Number of items the whole swarm brings to the nest in one trial. Each delivered item reappears elsewhere.",
@@ -317,10 +322,13 @@ METHODS: List[Dict[str, Any]] = [
                     help="Each network is scored on this many random layouts. With only one, lucky networks win."),
              number("mutation", "Mutation rate", 0.1, 0.01, 0.5, 0.01,
                     help="Chance that each connection weight changes when a network is copied."),
-             extra(choice("selection", "Selection", "best",
-                          [("best", "Copy the best 5"), ("tournament", "Tournaments with crossover")],
-                          help="\u201cCopy the best\u201d mutates the top five. Tournaments pick parents in random "
-                               "contests and mix pairs of them.")),
+             choice("selection", "Which networks to copy", "best",
+                    [("best", "The best 5"), ("tournament", "Winners of tournaments, mixed in pairs"),
+                     ("novelty", "Good or unusual ones (novelty search)"),
+                     ("map", "The best of every behaviour (MAP-Elites)")],
+                    help="Copying only the best can get stuck on the first idea that works. Novelty search also copies "
+                         "networks that behave unlike the others. MAP-Elites keeps the best network for each way of "
+                         "behaving, so you get many different solutions. Compare their behaviour maps."),
              choice("network", "Network", "ctrnn", [("ctrnn", "Recurrent (has memory)"), ("mlp", "Feed-forward"),
                                                     ("perceptron", "No hidden layer")],
                     help="A recurrent network remembers what it sensed a moment ago. The others only react."),
@@ -373,7 +381,7 @@ def method(key: str) -> Dict[str, Any]:
 
 def catalogue() -> Dict[str, Any]:
     """Everything the page needs to build its forms."""
-    return dict(tasks=[dict({k: t[k] for k in ("id", "name", "score", "score_max", "about", "scoring", "ideas")},
+    return dict(tasks=[dict({k: t[k] for k in ("id", "name", "score", "score_max", "about", "scoring", "ideas", "traits")},
                             params={r: params(t, robot(r)) for r in t["robots"]}) for t in TASKS],
                 robots=[{k: r[k] for k in ("id", "name", "about")} for r in ROBOTS],
                 methods=METHODS, shared=SHARED)
@@ -418,13 +426,16 @@ def clean_setup(data: Any) -> Dict[str, Any]:
 
 
 def default_name(setup: Dict[str, Any]) -> str:
-    parts = [task(setup["task"])["name"], method(setup["method"])["name"]]
+    names = dict(novelty="Novelty search", map="MAP-Elites")
+    parts = [task(setup["task"])["name"], names.get(setup["training"].get("selection")) or method(setup["method"])["name"]]
     if setup["robot"] != BASIC["id"]:
         parts.insert(1, robot(setup["robot"])["name"])
     return ", ".join(parts)
 
 
 # ------------------------------------------------------------------------------- experiment
+POPULATIONS = {"best": "MuLambdaPopulation", "tournament": "SimpleGAPopulation",
+               "novelty": "NoveltySearchPopulation", "map": "MapElitesPopulation"}
 NETWORKS = {"ctrnn": "CTRNNMultilayer", "mlp": "MultilayerPerceptron", "perceptron": "Perceptron"}
 
 
@@ -474,7 +485,8 @@ def build_config(setup: Dict[str, Any], output: str = "", workers: int = 1) -> C
     if output:
         lines.insert(0, f"--output {output}")
     if evolving:
-        kind = "MuLambdaPopulation" if m["selection"] == "best" else "SimpleGAPopulation"
+        kind = POPULATIONS[m["selection"]]
+        lines.append(f"--behaviour classname=SwarmBehaviour, features={';'.join(x['feature'] for x in t['traits'])}")
         lines += [f"--population classname={kind}, size={m['population']}, generations={m['generations']}, "
                   f"samples={m['samples']}, mutationrate={m['mutation']}",
                   "--evolution classname=GenerationalEvolution",

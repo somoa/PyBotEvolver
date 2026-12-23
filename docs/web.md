@@ -39,11 +39,13 @@ tells the direction of the nest: the tasks need them.
 
 * **Change the task**: number of robots, what they sense and how far, arena size, trial length.
   The arena shows the result straight away, with untrained robots.
-* **Choose how to train**: evolution (population, generations, mutation, selection, type of
-  network) or deep RL with PPO (experience, learning rate, how far ahead it looks, exploration).
+* **Choose how to train**: evolution (population, generations, mutation, type of network, and which
+  networks to copy: the best, or also different ones with [novelty search or MAP-Elites](diversity.md)) or deep RL with PPO (experience, learning rate, how far ahead it looks, exploration).
   **Controllers** set to two gives each half of the swarm its own controller.
 * **Watch the training**: the learning curve grows while the arena plays the newest controller.
   Drag the generation slider, or click the curve, to see how the robots behaved earlier.
+* **See different solutions**: the behaviour map of an evolution shows the best network for each way of
+  behaving, such as slow or fast. Click a square to watch and test that one.
 * **Look inside a robot**: click one to see what it senses and does as it moves.
 * **Test**: score a controller on 50 layouts it has never seen, with as many robots as you like.
   Every run is tested on the same 50, so the results can be compared.

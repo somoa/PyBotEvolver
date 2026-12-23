@@ -18,7 +18,8 @@ Results folders store their absolute path, so `view` and `posteval` find them fr
 
 Components register themselves with the `register` decorator. The kind is one of
 `sensor`, `actuator`, `robot`, `environment`, `evaluation`, `controller`, `network`,
-`nninput`, `nnoutput`, `population` or `executor`.
+`nninput`, `nnoutput`, `population`, `executor` or
+[`behaviour`](diversity.md#your-own-description).
 
 ```python
 from pybotevolver.registry import register
