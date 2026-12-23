@@ -370,6 +370,138 @@ round_forage_update = _maybe_jit(_round_forage_update_py)
 
 
 # ------------------------------------------------------------------------------ networks
+def _segment_distance_py(px, py, ax, ay, bx, by):
+    abx, aby = bx - ax, by - ay
+    den = abx * abx + aby * aby
+    if den == 0:
+        den = 1e-300
+    u = min(1.0, max(0.0, ((px - ax) * abx + (py - ay) * aby) / den))
+    dx, dy = px - (ax + u * abx), py - (ay + u * aby)
+    return math.sqrt(dx * dx + dy * dy)
+
+
+_segment_distance = _jit(_segment_distance_py) or _segment_distance_py
+
+
+def _wall_resolve_py(pos, radius, walls, wall_active, exists, collided):
+    """Push bodies out of axis-aligned walls, one wall after the other. Modifies ``pos``."""
+    E, M = exists.shape
+    for e in range(E):
+        for m in range(M):
+            if not exists[e, m]:
+                continue
+            for k in range(walls.shape[1]):
+                if not wall_active[e, k]:
+                    continue
+                cx, cy, w, h = walls[e, k, 0], walls[e, k, 1], walls[e, k, 2], walls[e, k, 3]
+                x, y = pos[e, m, 0], pos[e, m, 1]
+                x0, y1 = cx - w / 2, cy + h / 2
+                x1, y0 = x0 + w, y1 - h
+                if x < x0 - 2 * radius or x > x1 + 2 * radius or y < y0 - 2 * radius or y > y1 + 2 * radius:
+                    continue
+                if _segment_distance(x, y, x1, y1, x1, y0) <= radius:
+                    pos[e, m, 0] = x1 + radius
+                    collided[e, m] = True
+                elif _segment_distance(x, y, x0, y1, x0, y0) <= radius:
+                    pos[e, m, 0] = x0 - radius
+                    collided[e, m] = True
+                elif _segment_distance(x, y, x1, y1, x0, y1) <= radius:
+                    pos[e, m, 1] = y1 + radius
+                    collided[e, m] = True
+                elif _segment_distance(x, y, x1, y0, x0, y0) <= radius:
+                    pos[e, m, 1] = y0 - radius
+                    collided[e, m] = True
+                elif x > x0 and x < x1 and y < y1 and y > y0:
+                    collided[e, m] = True
+
+
+wall_resolve_nb = _jit(_wall_resolve_py)  # None without Numba (collisions.py has the NumPy version)
+
+
+def _wall_rays_py(pos, ori, angles, radius, rng_, opening, rays, cutoff_angle, p1, p2, normals, wall_active, out):
+    """WallRaySensor: mean over the rays of every cone of (range - d) / range."""
+    E, N = ori.shape
+    W = p1.shape[1]
+    for e in range(E):
+        r, reach = rng_[e], rng_[e] * 5
+        for n in range(N):
+            for s in range(angles.shape[0]):
+                o = ori[e, n] + angles[s]
+                sx, sy = pos[e, n, 0] + radius * math.cos(o), pos[e, n, 1] + radius * math.sin(o)
+                total = 0.0
+                for q in range(rays):
+                    a = o - opening[e] / 2 + opening[e] / (rays - 1) * q
+                    dx, dy = math.cos(a) * reach, math.sin(a) * reach
+                    best = math.inf
+                    for k in range(W):
+                        if not wall_active[e, k]:
+                            continue
+                        for g in range(4):
+                            nx, ny = normals[e, k, g, 0], normals[e, k, g, 1]
+                            dot = nx * dx + ny * dy
+                            if dot >= 0:
+                                continue
+                            x3, y3 = p1[e, k, g, 0], p1[e, k, g, 1]
+                            ex, ey = p2[e, k, g, 0] - x3, p2[e, k, g, 1] - y3
+                            d = ey * dx - ex * dy
+                            if d == 0:
+                                continue
+                            ua = (ex * (sy - y3) - ey * (sx - x3)) / d
+                            if ua < 0 or ua > 1 or ua * reach >= best:
+                                continue
+                            ub = (dx * (sy - y3) - dy * (sx - x3)) / d
+                            if ub < 0 or ub > 1:
+                                continue
+                            c = dot / (math.sqrt(nx * nx + ny * ny) * reach + 1e-300)
+                            if math.pi - math.acos(min(1.0, max(-1.0, c))) < cutoff_angle:
+                                best = ua * reach
+                    if best < r:
+                        total += (r - best) / r
+                out[e, n, s] = total / rays
+
+
+wall_rays_nb = _jit(_wall_rays_py)  # None without Numba (sensors.py has the NumPy version)
+
+
+def _nearest_cells_py(cells, pos, active, radius, out):
+    """Counts, for every robot, the cells within ``radius`` of it that no other robot is closer to."""
+    E, N = active.shape
+    for e in range(E):
+        for c in range(cells.shape[0]):
+            best, who = radius * radius, -1
+            for n in range(N):
+                if active[e, n]:
+                    dx = pos[e, n, 0] - cells[c, 0]
+                    dy = pos[e, n, 1] - cells[c, 1]
+                    d = dx * dx + dy * dy
+                    if d < best:
+                        best, who = d, n
+            if who >= 0:
+                out[e, who] += 1.0
+
+
+_nearest_cells_nb = _jit(_nearest_cells_py)
+
+
+def nearest_cells(cells, pos, active, radius) -> np.ndarray:
+    """Cells (C, 2) each robot covers alone or is the closest to -> (E, N). The sum over the
+    robots is the number of cells covered by the swarm."""
+    E, N = active.shape
+    out = np.zeros((E, N))
+    if N == 0 or len(cells) == 0:
+        return out
+    if HAVE_NUMBA:
+        _nearest_cells_nb(cells, pos, active, float(radius), out)
+        return out
+    d = ((pos[:, None, :, :] - cells[None, :, None, :]) ** 2).sum(-1)      # (E, C, N)
+    d = np.where(active[:, None, :], d, np.inf)
+    who = d.argmin(-1)
+    covered = d.min(-1) < radius * radius
+    e, c = np.nonzero(covered)
+    np.add.at(out, (e, who[e, c]), 1.0)
+    return out
+
+
 def _sigmoid_py(v, java_math, bi, bf):
     """Logistic function. With ``java_math`` it reproduces jafama's ``FastMath.expQuick``
     (Schraudolph's bit trick, ~3% error) used by JBotEvolver, so controllers evolved in

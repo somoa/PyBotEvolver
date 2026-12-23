@@ -11,6 +11,10 @@ evolving a robot that drives to a light
 the same robot with deep reinforcement learning
 ([`phototaxis_rl_colab.ipynb`](notebooks/phototaxis_rl_colab.ipynb)).
 
+**Or run the web app:** `pybotevolver web` opens the Swarm Lab, a page where you choose a swarm
+task, train it with evolution or deep reinforcement learning, and watch the robots learn. No
+programming needed. See [`docs/web.md`](docs/web.md).
+
 **Documentation:** the full user manual is in [`docs/`](docs/index.md): installation, a
 step-by-step tutorial, the experiment file format, every component and parameter, 3D
 worlds, the Python API and how to add your own tasks.
@@ -67,14 +71,14 @@ Output folders follow the Java layout: `_arguments.conf`, `_fitness.log`,
 
 | Kind | Components |
 |---|---|
-| Robots | DifferentialDriveRobot |
-| Sensors | Nest, TeamNest, Prey, Robot, Light, RobotRGBColor, WallRay, PreyCarried, InNest, Compass, Position, NearRobot, DoubleParameter |
-| Actuators | TwoWheel, PreyPicker, RobotColor, RobotRGBColor |
+| Robots | DifferentialDriveRobot, Thymio2Robot, EPuck2Robot, KilobotRobot, MultirotorRobot, CrazyflieRobot |
+| Sensors | Nest, TeamNest, Prey, Robot, Light, RobotRGBColor, WallRay, PreyCarried, InNest, Compass, Position, NearRobot, DoubleParameter, ThymioProximity, ThymioGround, EPuckProximity, EPuckDistance, KilobotLight, KilobotNeighbor, CrazyflieRanger, CrazyflieVelocity |
+| Actuators | TwoWheel, PreyPicker, RobotColor, RobotRGBColor, KilobotMotor, KilobotMessage |
 | Networks | CTRNNMultilayer, MultilayerPerceptron, Perceptron |
 | Controllers | NeuralNetwork, Policy (a different policy per group of robots), Dummy, RandomRobot |
 | Policies | Network (evolved), SB3 and Torch (trained with RL), Constant, Random |
-| Environments | Empty, RoundForage, TwoNestForage, GroupedPrey, DoubleLightPole, Phototaxis, plus walls or a walled arena for any of them |
-| Evaluation | Foraging, SimpleForaging, StayAtDistanceToNest, PreyAggregation, TwoNestForaging, Phototaxis, Photophobia |
+| Environments | Empty, Scattered, RoundForage, TwoNestForage, GroupedPrey, DoubleLightPole, Phototaxis, plus walls or a walled arena for any of them |
+| Evaluation | Foraging, SimpleForaging, StayAtDistanceToNest, PreyAggregation, TwoNestForaging, Phototaxis, Photophobia, Aggregation, Coverage, GuidedForaging |
 | Evolution | Generational with MuLambda, MuPlusLambda and SimpleGA populations, increasing samples and steps |
 | Executors | Sequential, Parallel (multiprocessing; `Conillon` configs map here) |
 
@@ -85,7 +89,8 @@ configuration GUI and co-evolution.
 
 A 3D environment turns the arena into a volume with a floor, a ceiling and a
 cylindrical boundary. It can also hold spherical obstacles. Robots fly with
-`MultirotorRobot`, and `MultirotorActuator` gives the network three outputs: forward
+`MultirotorRobot`, or with `CrazyflieRobot`, which has the flight dynamics of a real
+Crazyflie 2.1, and `MultirotorActuator` gives the network three outputs: forward
 speed, yaw rate and climb rate. The cone sensors (`NestSensor`, `PreySensor`,
 `RobotSensor`, `LightTypeSensor` and the new `ObstacleSensor`) become 3D cones. Each
 azimuth gets one cone per entry of `elevations=(-50,0,50)`. `AltitudeSensor` reports how

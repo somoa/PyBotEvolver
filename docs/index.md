@@ -16,8 +16,8 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 
 ## What you can do with it
 
-* Evolve controllers for swarms of ground robots (two-wheeled, e-puck-like) or flying
-  robots in 3D.
+* Evolve controllers for swarms of ground robots (two-wheeled, Thymio II, e-puck2 or Kilobot) or flying
+  robots in 3D, including the Crazyflie 2.1 with its flight dynamics.
 * Use the built-in tasks: foraging, going to a nest, aggregation, two-team foraging,
   light poles, walled arenas, aerial foraging and 3D obstacle navigation.
 * Watch evolved controllers in an animated 2D or 3D replay, or save the replay as a GIF or MP4.
@@ -34,6 +34,7 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 | Learn by doing, step by step | [Tutorial: your first evolution](tutorial.md) |
 | Understand the experiment file format | [Experiment files](experiment-files.md) |
 | Run, resume, replay and measure experiments | [Running experiments](running.md) |
+| Train and watch swarms in the browser, without programming | [Web app](web.md) |
 | Use flying robots and 3D worlds | [3D worlds](3d.md) |
 | Train controllers with deep reinforcement learning, or give groups of robots different controllers | [Deep reinforcement learning](rl.md) |
 | Script experiments from Python or a notebook | [Python API](python-api.md) |

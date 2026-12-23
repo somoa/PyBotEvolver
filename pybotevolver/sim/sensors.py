@@ -10,7 +10,7 @@ import numpy as np
 from ..config import Args
 from ..registry import register
 from .geometry import wrap_pi, wall_edges, segment_intersection, norm
-from .kernels import light_max
+from .kernels import light_max, wall_rays_nb
 from .world import World
 
 
@@ -244,6 +244,11 @@ class WallRaySensor(ConeTypeSensor):
         E, N, S, R = w.E, w.N, len(self.angles), self.rays
         if w.walls.shape[1] == 0:
             self.readings = np.zeros((E, N, S))
+            return
+        if wall_rays_nb is not None:
+            self.readings = np.zeros((E, N, S))
+            wall_rays_nb(w.robot_pos, w.robot_ori, self.angles, float(w.robot_radius), self.range, self.opening, R,
+                         float(self.cutoff_angle), *wall_edges(w.walls), w.wall_active, self.readings)
             return
         ori = self._sensor_orientations()  # (E,N,S)
         r = w.robot_radius

@@ -24,6 +24,16 @@ gives the same world.
 Nothing but the robots (plus any `walls` or `arena`). Use it for aggregation, flocking
 or wall-following tasks.
 
+### ScatteredEnvironment
+
+Nothing but the robots, each starting at a random place with a random heading. Use it for
+tasks about the swarm itself, such as aggregation and coverage. `arena=1` adds walls.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `margin` | 0.3 | Keeps the robots this far from the edges |
+| `startradius` | 0 | Above 0, the robots start bunched up within this distance of the centre |
+
 ### RoundForageEnvironment
 
 A nest at the centre and prey scattered in a ring around it. A prey dropped inside the
@@ -35,6 +45,7 @@ nest is counted (statistic `foraged`) and reappears at a random place in the rin
 | `foragelimit` | 2.0 | Outer radius of the ring where prey appear |
 | `forbiddenarea` | 5.0 | Distance beyond which `SimpleForagingEvaluationFunction` penalises robots |
 | `numberofpreys` | 20 | Number of prey |
+| `startspread` | 0 | Above 0, robots start at random places within this distance of the nest centre, with random headings. At 0 they all start at their `x`, `y`. |
 | `densityofpreys` | | Prey per m² of the forage area, instead of `numberofpreys` |
 
 With `numberofpreys=0` it is the classic "go to the nest" arena.
@@ -95,7 +106,7 @@ least `mindistance` from it, with a random heading. Use with `LightTypeSensor` a
 ## 3D environments
 
 3D environments have a floor (z = 0), a ceiling, a cylindrical boundary and optional
-floating spherical obstacles. Use them with `MultirotorRobot`. See [3D worlds](../3d.md)
+floating spherical obstacles. Use them with `MultirotorRobot` or `CrazyflieRobot`. See [3D worlds](../3d.md)
 for a guide.
 
 | Key | Default | Meaning |

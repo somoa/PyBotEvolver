@@ -9,13 +9,17 @@ from __future__ import annotations
 import numpy as np
 
 from .geometry import point_segment_distance
-from .kernels import push_same, push_cross
+from .kernels import push_same, push_cross, wall_resolve_nb
 from .world import World
 
 
 def _wall_resolve(pos, radius, walls, wall_active, exists):
     """Apply each wall in turn to positions pos (E,M,2). Returns (new_pos, collided (E,M))."""
     collided = np.zeros(pos.shape[:2], dtype=bool)
+    if wall_resolve_nb is not None:
+        pos = pos.copy()
+        wall_resolve_nb(pos, float(radius), walls, wall_active, exists, collided)
+        return pos, collided
     W = walls.shape[1]
     for k in range(W):
         cx, cy, w, h = (walls[:, k, i][:, None] for i in range(4))

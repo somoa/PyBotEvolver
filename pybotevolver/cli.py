@@ -7,6 +7,7 @@
     pybotevolver bench    experiment.conf [--worlds 200]
     pybotevolver convert  experiment.conf experiment.yaml
     pybotevolver train-rl experiment.conf [--timesteps 500000] [--worlds 32] [--trainer sb3]
+    pybotevolver web      [--host 0.0.0.0] [--port 8000]
 """
 from __future__ import annotations
 
@@ -162,10 +163,19 @@ def cmd_train_rl(a):
           if res.get("config") else "")
 
 
+def cmd_web(a):
+    from .web.server import serve
+    try:
+        serve(a.host, a.port, open_browser=not a.no_browser, data=a.data, max_runs=a.max_runs, workers=a.workers,
+              max_minutes=a.max_minutes)
+    except OSError as e:
+        raise SystemExit(f"Cannot use {a.host}:{a.port} ({e.strerror}). Choose another port with --port.")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
-    if argv and argv[0] not in ("evolve", "view", "posteval", "info", "bench", "convert", "train-rl", "-h", "--help"):
+    if argv and argv[0] not in ("evolve", "view", "posteval", "info", "bench", "convert", "train-rl", "web", "-h", "--help"):
         argv = ["evolve"] + argv
     p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -223,6 +233,16 @@ def main(argv=None):
     r.add_argument("--seed", type=int)
     r.add_argument("--quiet", action="store_true")
     r.set_defaults(fn=cmd_train_rl)
+
+    w = sub.add_parser("web", help="open the web app to train and watch swarms in the browser")
+    w.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets other computers in (default: only this one)")
+    w.add_argument("--port", type=int, default=8000)
+    w.add_argument("--data", default=os.path.join("runs", "web"), help="folder for the runs (default: runs/web)")
+    w.add_argument("--max-runs", type=int, default=2, help="runs that train at the same time; the others wait")
+    w.add_argument("--workers", type=int, default=0, help="processes per evolution (default: cores / max-runs)")
+    w.add_argument("--max-minutes", type=float, default=30, help="longest training time per run, 0 for no limit")
+    w.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    w.set_defaults(fn=cmd_web)
 
     a = p.parse_args(argv)
     a.fn(a)
