@@ -88,7 +88,7 @@ print(ev.get_fitness())     # one value per world
 ```python
 from pybotevolver.viewer import view
 sim = make_simulator(cfg, seeds=[7], genome=g)
-view(sim, save="replay.gif", steps_per_frame=4)
+view(sim, save="replay.gif", steps_per_frame=4)   # follow=1.5 keeps the camera on the swarm
 ```
 
 ## Parameter sweeps

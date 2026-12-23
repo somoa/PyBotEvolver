@@ -7,7 +7,9 @@ import numpy as np
 
 
 def view(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None, world: int = 0,
-         steps_per_frame: int = 1, title: str = ""):
+         steps_per_frame: int = 1, title: str = "", follow: float = 0.0):
+    """Replay ``sim`` in a window, or save it (``save="run.gif"``). ``follow`` above 0 keeps the
+    camera on the middle of the swarm and shows that many metres to each side (2D only)."""
     import matplotlib
     if save:
         matplotlib.use("Agg")
@@ -36,6 +38,12 @@ def view(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None
         ax.add_patch(Rectangle((cx - ww / 2, cy - hh / 2), ww, hh, color="#4a6fa5", zorder=1))
 
     prey_sc = ax.scatter([], [], s=30, c="#22aacc", zorder=2)
+    # big objects are drawn to scale, small prey as dots that stay visible
+    big = [Circle((0, 0), w.prey_radius, fc="#22aacc", ec="k", zorder=2) for _ in range(w.P if w.prey_radius > 0.06 else 0)]
+    for c in big:
+        ax.add_patch(c)
+    if follow:
+        ax.grid(color="#ddd", zorder=0)     # something to see the swarm move against
     robots = [Circle((0, 0), w.robot_radius, fc="#888", ec="k", zorder=3) for _ in range(w.N)]
     for c in robots:
         ax.add_patch(c)
@@ -45,7 +53,14 @@ def view(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None
 
     def draw():
         pe = w.prey_active[world] if w.P else np.zeros(0, bool)
-        prey_sc.set_offsets(w.prey_pos[world][pe] if w.P else np.zeros((0, 2)))
+        prey_sc.set_offsets(w.prey_pos[world][pe] if w.P and not big else np.zeros((0, 2)))
+        for c, p, there in zip(big, w.prey_pos[world], pe):
+            c.center = tuple(p)
+            c.set_visible(bool(there))
+        if follow and w.robot_active[world].any():
+            x, y = w.robot_pos[world][w.robot_active[world]].mean(0)
+            ax.set_xlim(x - follow, x + follow)
+            ax.set_ylim(y - follow, y + follow)
         xs, ys = [], []
         for n, c in enumerate(robots):
             if not w.robot_active[world, n]:
@@ -61,7 +76,7 @@ def view(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None
         heads.set_data(xs, ys)
         fit = "" if evaluation is None else f"  fitness {float(np.asarray(evaluation.get_fitness())[world]):.3f}"
         info.set_text(f"step {w.time}/{w.steps}{fit}")
-        return [prey_sc, heads, info] + robots
+        return [prey_sc, heads, info] + robots + big
 
     def update(_):
         for _ in range(steps_per_frame):
