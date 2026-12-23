@@ -17,6 +17,11 @@
 <main>
   <form id="setup" class="column" aria-label="Set up a run">
     <section>
+      <h2>Robot</h2>
+      <div id="robots" class="tiles" role="radiogroup" aria-label="Robot"></div>
+      <p id="robot-about" class="soft"></p>
+    </section>
+    <section>
       <h2>Task</h2>
       <div id="tasks" class="tiles" role="radiogroup" aria-label="Task"></div>
       <p id="about" class="soft"></p>
@@ -39,7 +44,7 @@
       <div><h2 id="watching">Loading</h2><p id="watching-detail" class="soft"></p></div>
       <div id="score"><strong></strong><span></span></div>
     </div>
-    <div id="floor"><canvas id="arena" aria-label="Top view of the robots. Choose a robot to see what it senses."></canvas></div>
+    <div id="floor"><canvas id="arena" aria-label="The robots in the arena. Choose a robot to see what it senses."></canvas></div>
     <div class="bar">
       <button id="play" type="button" aria-label="Pause"></button>
       <input id="time" type="range" min="0" max="1" step="any" value="0" aria-label="Time in the trial">

@@ -53,7 +53,8 @@ class App:
     def warm_up(self) -> None:
         """Compile (or load) the kernels, so the first visitor does not wait for them."""
         for t in catalogue()["tasks"]:
-            self.preview(dict(task=t["id"]), 1)
+            for r in t["params"]:
+                self.preview(dict(task=t["id"], robot=r), 1)
 
     # each returns something to send as JSON
     def catalogue(self):
@@ -64,7 +65,7 @@ class App:
             setup = clean_setup(data)
         except ValueError as e:
             raise RunError(str(e))
-        key = ("preview", json.dumps([setup["task"], setup["world"], setup["shared"]], sort_keys=True), seed)
+        key = ("preview", json.dumps([setup["task"], setup["robot"], setup["world"], setup["shared"]], sort_keys=True), seed)
         return self.cache.get(key, lambda: replay.record(*replay.untrained(setup), seed, setup))
 
     def create(self, client, data):

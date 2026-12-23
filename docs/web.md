@@ -14,12 +14,28 @@ from the internet, so it also works in a classroom without a connection.
 
 ## What you can do
 
+First choose a robot. Each one has the size, speed and sensors of the real robot, an arena that suits
+it, and the tasks it can do. [Robots](reference/robots.md) says how they are modelled.
+
+| Robot | What is special about it | Tasks |
+|---|---|---|
+| Simple robot | An idealised two-wheeled robot. You choose its speed. | All four on the ground |
+| Thymio 2 | Turns about wheels behind its centre. Seven infrared sensors. | All four on the ground |
+| e-puck2 | Small. Eight infrared sensors all around. | All four on the ground |
+| Kilobot | 3 cm wide, 1 cm/s, senses no directions. Robots can talk to neighbours within 10 cm. | Find the light, spread out |
+| Crazyflie | A quadcopter that needs time to speed up and brake. Shown from above and from the side. | Its own two, in the air |
+
+The Thymio 2 and the e-puck2 also get sensors that the real robots do not have, such as one that
+tells the direction of the nest: the tasks need them.
+
 | Task | The robots learn to | Score |
 |---|---|---|
 | Find the light | Drive to a lamp, or away from it | How much of the way each robot has covered |
 | Gather together | Meet, sensing only each other | How close the robots are to each other |
 | Spread out | Watch as much floor as possible | Floor watched, out of the most possible |
 | Collect food | Bring food items to a nest | Items delivered in one trial |
+| Cross the obstacles | Fly between floating balls to a target | How much of the way each robot has covered, plus 1 while in the target |
+| Collect floating food | Bring food floating in the air to a nest | Items delivered in one trial |
 
 * **Change the task**: number of robots, what they sense and how far, arena size, trial length.
   The arena shows the result straight away, with untrained robots.
@@ -28,7 +44,7 @@ from the internet, so it also works in a classroom without a connection.
   **Controllers** set to two gives each half of the swarm its own controller.
 * **Watch the training**: the learning curve grows while the arena plays the newest controller.
   Drag the generation slider, or click the curve, to see how the robots behaved earlier.
-* **Look inside a robot**: click one to see its sensors and wheels as it moves.
+* **Look inside a robot**: click one to see what it senses and does as it moves.
 * **Test**: score a controller on 50 layouts it has never seen, with as many robots as you like.
   Every run is tested on the same 50, so the results can be compared.
 * **Compare** up to three runs of a task, by experience or by training time.
@@ -81,9 +97,10 @@ pybotevolver view runs/web/<run>
 pybotevolver posteval runs/web/<run> --samples 200
 ```
 
-## Adding a task
+## Adding a task or a robot
 
-Tasks are listed in `pybotevolver/web/tasks.py`. Each one names its settings and has a short
-function that turns them into sensors, an environment and an evaluation function. The page
+Tasks and robots are listed in `pybotevolver/web/tasks.py`. A robot is an entry with its size, speed
+and arena limits. Each task names the robots that can do it, lists its settings for a robot, and has a
+short function that turns them into sensors, an environment and an evaluation function. The page
 builds its form from that list, so a new task needs no JavaScript, unless it has objects the
 arena does not draw yet.

@@ -33,103 +33,270 @@ def switch(key, label, default, help=""):
     return dict(key=key, label=label, type="switch", default=default, help=help)
 
 
+# ------------------------------------------------------------------------------- robots
+# size, duration: (default, smallest, largest, step) of the arena side and the trial, which have to
+# suit how big and fast the robot is. "speed" is None when the visitor can choose it.
+ROBOTS: List[Dict[str, Any]] = [
+    dict(id="basic", name="Simple robot", classname="DifferentialDriveRobot", radius=0.05, speed=None,
+         size=(4, 3, 7, 0.5), duration=(30, 10, 90, 5), many=8,
+         about="An idealised two-wheeled robot, 10 cm wide. You choose its speed and sensors."),
+    dict(id="thymio2", name="Thymio 2", classname="Thymio2Robot", radius=0.055, speed=0.166,
+         size=(2, 1.5, 4, 0.5), duration=(30, 10, 90, 5), many=6, proximity="ThymioProximitySensor", near="14 cm",
+         about="The classroom robot: 11 cm wide, up to 16.6 cm/s. It turns about wheels behind its centre and has "
+               "seven infrared sensors. Its other sensors here are add-ons that a real Thymio does not have."),
+    dict(id="epuck2", name="e-puck2", classname="EPuck2Robot", radius=0.035, speed=0.154,
+         size=(1.5, 1, 3, 0.5), duration=(30, 10, 90, 5), many=8, proximity="EPuckProximitySensor", near="6 cm",
+         about="The research robot: 7 cm wide, up to 15.4 cm/s, with eight infrared sensors all around. "
+               "Its other sensors here are add-ons that a real e-puck2 does not have."),
+    dict(id="kilobot", name="Kilobot", classname="KilobotRobot", radius=0.0165, speed=0.01,
+         size=(0.8, 0.5, 1.5, 0.1), duration=(100, 40, 200, 10), many=10,
+         about="A 3 cm robot made for huge swarms. It shuffles at 1 cm/s, cannot reverse, and never knows directions: "
+               "only how bright it is and how far the closest robot is, within 10 cm."),
+    dict(id="crazyflie", name="Crazyflie", classname="CrazyflieRobot", radius=0.07, speed=1.0, flies=True,
+         size=(6, 4, 8, 1), duration=(30, 10, 60, 5), many=3,
+         about="A palm-sized quadcopter, simulated with its motors and flight controller. It tilts to speed up, "
+               "needs time to brake, and has its own tasks, because it can go over things."),
+]
+BASIC = ROBOTS[0]
+
+
 # ------------------------------------------------------------------------------- settings
 def _robots(n, lo=1):
     return number("robots", "Robots", n, lo, 20, help="How many robots share the arena.")
 
 
-ARENA = extra(number("size", "Arena side", 4, 3, 7, 0.5, "m", help="The arena is a walled square."))
-DURATION = extra(number("duration", "Trial length", 30, 10, 90, 5, "s",
-                        help="How long each simulated trial lasts. Longer trials take longer to train."))
-SPEED = extra(number("speed", "Top speed", 0.25, 0.05, 0.5, 0.05, "m/s", help="Fastest speed of each wheel."))
-CONES = extra(choice("cones", "Sensor directions", 4, [(2, "2"), (4, "4"), (6, "6"), (8, "8")],
-                     help="Each sensor splits the robot's surroundings into this many directions. "
-                          "More give a sharper picture and a bigger network to train."))
+def _body(r, seconds=None, size=("Arena side", "The arena is a walled square.")):
+    """Settings every task has, with limits that suit the robot."""
+    default, lo, hi, step = r["duration"]
+    out = [extra(number("size", size[0], *r["size"], "m", help=size[1])),
+           extra(number("duration", "Trial length", seconds or default, lo, hi, step, "s",
+                        help="How long each simulated trial lasts. Longer trials take longer to train."))]
+    if r["speed"] is None:
+        out.append(extra(number("speed", "Top speed", 0.25, 0.05, 0.5, 0.05, "m/s", help="Fastest speed of each wheel.")))
+    if r["id"] not in ("kilobot", "crazyflie"):
+        out.append(extra(choice("cones", "Sensor directions", 4, [(2, "2"), (4, "4"), (6, "6"), (8, "8")],
+                                help="Each sensor splits the robot's surroundings into this many directions. "
+                                     "More give a sharper picture and a bigger network to train.")))
+    return out
+
+
+def _reach(r, label, default, help):
+    """A sensor range, given as a share of the arena side: (default, smallest, largest)."""
+    side = r["size"][0]
+    step = 0.5 if side > 2 else 0.1
+    d, lo, hi = (max(step, round(x * side / step) * step) for x in default)
+    return number(label[0], label[1], round(d, 2), round(lo, 2), round(hi, 2), step, "m", help=help)
+
+
+def _near(r, what, reach):
+    """The switch for the short-range sensors."""
+    if r["id"] == "kilobot":
+        return switch("talk", "Talk to neighbours", True,
+                      help="Each robot broadcasts one number to the robots within 10 cm. Training decides what it means.")
+    if "proximity" in r:
+        return switch("proximity", "Infrared sensors", True,
+                      help=f"The robot's own sensors. They see walls, robots and food up to {r['near']} away.")
+    key, label, thing = ("see_walls", "Sense walls", "walls") if what == "walls" else ("see_robots", "Sense each other", "other robots")
+    return switch(key, label, True, help=f"Adds a {reach} range sensor for {thing}.")
 
 
 def _cone(cls, sid, rng, p):
     return f"{cls}_{sid}=(classname={cls}, id={sid}, range={rng}, numbersensors={p['cones']}, angle={360 / p['cones']:g})"
 
 
-def _light(p):
-    sensors = [_cone("LightTypeSensor", 1, p["light_range"], p)]
-    if p["see_robots"]:
+def _own(r, p):
+    """The robot's own short-range sensors, when they are on."""
+    if r["id"] == "kilobot":
+        return [f"KilobotNeighborSensor_9=(classname=KilobotNeighborSensor, id=9, messagevalues={int(p['talk'])})"]
+    if p.get("proximity"):
+        return [f"{r['proximity']}_9=(classname={r['proximity']}, id=9)"]
+    return []
+
+
+def _start_radius(r, p):
+    """Radius of the crowd the robots start in: small, but with room for all of them."""
+    return max(p["size"] / 8, 1.6 * r["radius"] * p["robots"] ** 0.5)
+
+
+def _light(r, p):
+    size = p["size"]
+    if r["id"] == "kilobot":
+        sensors = [f"KilobotLightSensor_1=(classname=KilobotLightSensor, id=1, range={1.25 * size:g}, change=1)"]
+    else:
+        sensors = [_cone("LightTypeSensor", 1, p["light_range"], p)]
+    if p.get("see_robots"):
         sensors.append(_cone("RobotSensor", 2, 1, p))
-    env = f"classname=PhototaxisEnvironment, mindistance={0.3 * p['size']:g}"
+    env = f"classname=PhototaxisEnvironment, mindistance={0.3 * size:g}, margin={0.075 * size:g}, lightradius={0.025 * size:g}"
     goal = "PhototaxisEvaluationFunction" if p["goal"] == "seek" else "PhotophobiaEvaluationFunction"
-    return sensors, env, f"classname={goal}", None
+    # Kilobots crowd around the lamp and push each other, as real ones do
+    return sensors, env, f"classname={goal}" + (", wallpenalty=0" if r["id"] == "kilobot" else ""), None
 
 
-def _gather(p):
-    return ([_cone("RobotSensor", 1, p["robot_range"], p)], "classname=ScatteredEnvironment",
-            "classname=AggregationEvaluationFunction, distance=2", None)
+def _gather(r, p):
+    return ([_cone("RobotSensor", 1, p["robot_range"], p)], f"classname=ScatteredEnvironment, margin={0.075 * p['size']:g}",
+            f"classname=AggregationEvaluationFunction, distance={p['size'] / 2:g}", None)
 
 
-def _spread(p):
-    sensors = [_cone("RobotSensor", 1, p["robot_range"], p)]
-    if p["see_walls"]:
+def _spread(r, p):
+    sensors = [] if r["id"] == "kilobot" else [_cone("RobotSensor", 1, p["robot_range"], p)]
+    if p.get("see_walls"):
         sensors.append(f"WallRaySensor_2=(classname=WallRaySensor, id=2, range=1, numbersensors={p['cones']}, "
                        f"angle={360 / p['cones']:g}, numberofrays=3)")
-    return (sensors, "classname=ScatteredEnvironment, startradius=0.5",
-            f"classname=CoverageEvaluationFunction, radius={p['radius']}", None)
+    return (sensors, f"classname=ScatteredEnvironment, startradius={_start_radius(r, p):g}",
+            f"classname=CoverageEvaluationFunction, radius={p['radius']}, cell={p['size'] / 20:g}", None)
 
 
-def _forage(p):
+def _forage(r, p):
     sensors = ["PreyCarriedSensor_1=(classname=PreyCarriedSensor, id=1)", _cone("NestSensor", 2, p["size"], p),
                _cone("PreySensor", 3, p["prey_range"], p)]
-    if p["see_robots"]:
+    if p.get("see_robots"):
         sensors.append(_cone("RobotSensor", 4, 0.5, p))
     env = (f"classname=RoundForageEnvironment, numberofpreys={p['prey']}, nestlimit={p['nest']}, "
-           f"foragelimit={p['size'] / 2 - 0.2:g}, startspread={0.9 * p['nest']:g}")
+           f"foragelimit={0.45 * p['size']:g}, startspread={0.9 * p['nest']:g}")
     return sensors, env, "classname=ForagingEvaluationFunction", "GuidedForagingEvaluationFunction"
 
 
+def _light_params(r):
+    out = [choice("goal", "Goal", "seek", [("seek", "Reach the light"), ("avoid", "Avoid the light")]),
+           _robots(r["many"] if r["id"] == "kilobot" else 5 if r is BASIC else 4)]
+    if r["id"] != "kilobot":
+        out.append(_reach(r, ("light_range", "Light sensor range"), (1.25, 0.25, 2.5),
+                          "Beyond this distance the robots cannot see the lamp and have to search for it."))
+    return out + [_near(r, "robots", "1 m")] + _body(r)
+
+
+SENSE = "How far away a robot can sense another one."
+
+
+def _gather_params(r):
+    out = [_robots(r["many"], 2), _reach(r, ("robot_range", "Robot sensor range"), (1, 0.125, 2), SENSE)]
+    if r is not BASIC:
+        out.append(_near(r, "robots", ""))
+    return out + _body(r)
+
+
+def _spread_params(r):
+    side = r["size"][0]
+    step = 0.1 if side > 2 else 0.05 if side > 1 else 0.01
+    default, lo, hi = (round(round(x * side / step) * step, 2) for x in (0.15, 0.075, 0.3))
+    out = [_robots(r["many"], 2),
+           number("radius", "Watched radius", default, lo, hi, step, "m", help="Radius of floor each robot watches.")]
+    if r["id"] != "kilobot":
+        out.append(_reach(r, ("robot_range", "Robot sensor range"), (0.375, 0.125, 1.5), SENSE))
+    return out + [_near(r, "walls", "1 m")] + _body(r)
+
+
+def _forage_params(r):
+    small = r is not BASIC
+    return [_robots(4 if small else 5), number("prey", "Food items", 10 if small else 15, 1, 40),
+            _reach(r, ("prey_range", "Food sensor range"), (0.375, 0.125, 1.25), "How far away a robot can sense food."),
+            _near(r, "robots", "0.5 m"),
+            extra(number("nest", "Nest radius", 0.25 if small else 0.4, 0.15 if small else 0.2, 0.4 if small else 0.8,
+                         0.05 if small else 0.1, "m"))] + _body(r, 60)
+
+
+# ---- flying
+def _flying(p, sensors, sid):
+    """The Crazyflie's own sensors, after the task's."""
+    sensors.append(f"CrazyflieVelocitySensor_{sid}=(classname=CrazyflieVelocitySensor, id={sid})")
+    if p["ranger"]:
+        sensors.append(f"CrazyflieRangerSensor_{sid + 1}=(classname=CrazyflieRangerSensor, id={sid + 1})")
+    return sensors
+
+
+def _ball(cls, sid, rng):
+    """Cones all around the robot: below, level and above, in four directions."""
+    return f"{cls}_{sid}=(classname={cls}, id={sid}, range={rng:g}, numbersensors=4, angle=100, elevations=(-50,0,50))"
+
+
+def _cross(r, p):
+    env = f"classname=Navigation3DEnvironment, length={p['size']}, ceiling=3, numberofobstacles={p['obstacles']}"
+    return _flying(p, [_ball("NestSensor", 1, 1.6 * p["size"])], 2), env, "classname=Navigation3DEvaluationFunction", None
+
+
+def _hover(r, p):
+    sensors = ["PreyCarriedSensor_1=(classname=PreyCarriedSensor, id=1)", _ball("NestSensor", 2, p["size"]),
+               _ball("PreySensor", 3, p["prey_range"])]
+    env = (f"classname=AerialForageEnvironment, numberofpreys={p['prey']}, nestlimit={p['nest']}, "
+           f"foragelimit={p['size'] / 2 - 0.5:g}, ceiling=3, numberofobstacles={p['obstacles']}")
+    return _flying(p, sensors, 4), env, "classname=ForagingEvaluationFunction", "GuidedForagingEvaluationFunction"
+
+
+def _flight_params(r, size, seconds=None):
+    return [switch("ranger", "Distance sensors", True,
+                   help="The robot's six laser sensors: front, back, left, right, up and down. They see 4 m far."),
+            extra(switch("downwash", "Air pushes down", False,
+                         help="The air from the rotors pushes down any robot that flies below another."))
+            ] + _body(r, seconds, size)
+
+
+def _cross_params(r):
+    return [number("robots", "Robots", r["many"], 1, 10, help="How many robots fly together."),
+            number("obstacles", "Obstacles", 12, 0, 30, help="Balls floating between the start and the target.")
+            ] + _flight_params(r, ("Course length", "From the start side to the target side."))
+
+
+def _hover_params(r):
+    return [number("robots", "Robots", r["many"], 1, 10, help="How many robots fly together."),
+            number("prey", "Food items", 25, 1, 40),
+            number("prey_range", "Food sensor range", 2, 0.5, 5, 0.5, "m", help="How far away a robot can sense food."),
+            number("obstacles", "Obstacles", 0, 0, 20, help="Balls floating among the food."),
+            extra(number("nest", "Nest radius", 0.6, 0.3, 1, 0.1, "m"))
+            ] + _flight_params(r, ("Arena width", "The arena is round, with a ceiling at 3 m."), 40)
+
+
+GROUND = [r["id"] for r in ROBOTS if not r.get("flies")]
+# a Kilobot hears others only within 10 cm, too little to gather from afar, and cannot carry anything
+WHEELED = [r for r in GROUND if r != "kilobot"]
 TASKS: List[Dict[str, Any]] = [
     dict(id="light", name="Find the light", build=_light, score="Light score", score_max=1, reward_scale=30,
-         about="A lamp is placed at random. Each robot feels how bright it is in every direction and steers its two wheels.",
+         about="A lamp is placed at random. Each robot feels how bright it is and steers towards it, or away from it.",
          scoring="How much of its starting distance to the lamp each robot has covered, averaged over the trial. "
                  "Touching a wall or another robot costs points. When avoiding the lamp, distance from it scores instead.",
          ideas=["Train with 5 robots, then test the same controller with 15. What goes wrong around the lamp?",
-                "Turn off \u201cSense each other\u201d and train again. Do collisions get worse?",
+                "Switch off what the robots sense of each other and train again. Do collisions get worse?",
                 "Switch the goal to avoiding the light and find where the robots hide."],
-         params=[choice("goal", "Goal", "seek", [("seek", "Reach the light"), ("avoid", "Avoid the light")]),
-                 _robots(5), ARENA, DURATION, SPEED,
-                 number("light_range", "Light sensor range", 5, 1, 10, 0.5, "m",
-                        help="Beyond this distance the robots cannot see the lamp and have to search for it."),
-                 CONES, switch("see_robots", "Sense each other", True, help="Adds a 1 m range sensor for other robots.")]),
+         params=_light_params, robots=GROUND),
     dict(id="gather", name="Gather together", build=_gather, score="Closeness", score_max=1, reward_scale=30,
          about="Robots start scattered and can only sense each other. Nobody is told where to meet.",
          scoring="How close each robot is to the others, averaged over the trial. 1 would mean everybody touching "
                  "everybody all the time.",
-         ideas=["Cut the robot sensor range to 1 m. Does the swarm split into several clusters?",
-                "Train with 8 robots, then test with 20. Does the rule still work?",
+         ideas=["Make the arena bigger. Does the swarm split into several clusters?",
+                "Test the trained controller with 20 robots. Does the rule still work?",
                 "Compare a network with memory to one without it."],
-         params=[_robots(8, 2), ARENA, DURATION, SPEED,
-                 number("robot_range", "Robot sensor range", 4, 0.5, 8, 0.5, "m",
-                        help="How far away a robot can sense another one."), CONES]),
+         params=_gather_params, robots=WHEELED),
     dict(id="spread", name="Spread out", build=_spread, score="Coverage", score_max=1, reward_scale=30,
          about="Robots start bunched up. Each one watches a circle of floor around it, and the swarm should watch as much of the arena as it can.",
          scoring="Floor being watched, divided by the most this swarm could watch, averaged over the trial. "
                  "Overlapping circles count once.",
          ideas=["Watch where the robots settle. Is there a pattern?",
                 "Test the trained controller with twice as many robots.",
-                "Turn off the wall sensor. Which robots suffer?"],
-         params=[_robots(8, 2), ARENA, DURATION, SPEED,
-                 number("radius", "Watched radius", 0.6, 0.3, 1.2, 0.1, "m", help="Radius of floor each robot watches."),
-                 number("robot_range", "Robot sensor range", 1.5, 0.5, 6, 0.5, "m",
-                        help="How far away a robot can sense another one."), CONES,
-                 switch("see_walls", "Sense walls", True, help="Adds a 1 m range sensor for walls.")]),
+                "Make every robot watch a bigger circle, then train again. Do they keep further apart?"],
+         params=_spread_params, robots=GROUND),
     dict(id="forage", name="Collect food", build=_forage, score="Items delivered", score_max=None, reward_scale=20,
          about="Food lies around a nest. Robots have to find an item, pick it up, carry it home and drop it, again and again.",
          scoring="Number of items the whole swarm brings to the nest in one trial. Each delivered item reappears elsewhere.",
          ideas=["This is the hardest task here. Compare how evolution and deep RL get their first delivery.",
-                "Shorten the food sensor to 0.5 m. How do the robots search?",
+                "Shorten the food sensor. How do the robots search?",
                 "Test with more and more robots. When does adding robots stop helping?"],
-         params=[_robots(5), number("prey", "Food items", 15, 1, 40), ARENA, dict(DURATION, default=60), SPEED,
-                 extra(number("nest", "Nest radius", 0.4, 0.2, 0.8, 0.1, "m")),
-                 number("prey_range", "Food sensor range", 1.5, 0.5, 5, 0.5, "m",
-                        help="How far away a robot can sense food."), CONES,
-                 switch("see_robots", "Sense each other", True, help="Adds a 0.5 m range sensor for other robots.")]),
+         params=_forage_params, robots=WHEELED),
+    dict(id="cross", name="Cross the obstacles", build=_cross, score="Flight score", score_max=2, reward_scale=30,
+         about="Balls float between the robots and a green target. Each robot senses where the target is, how fast it "
+               "flies and how close things are, and has to get there without touching anything.",
+         scoring="How much of the way to the target each robot has covered, plus 1 while it is inside the target, "
+                 "averaged over the trial. Touching anything costs points.",
+         ideas=["Watch the side view. Do the robots fly over the balls, under them or between them?",
+                "Switch off the distance sensors and train again. How often do the robots touch something?",
+                "Test the trained controller with 10 robots. Do they get in each other's way at the target?"],
+         params=_cross_params, robots=["crazyflie"]),
+    dict(id="hover", name="Collect floating food", build=_hover, score="Items delivered", score_max=None, reward_scale=20,
+         about="Food floats in the air around a nest. Robots have to fly to an item, pick it up, carry it into the nest "
+               "and drop it, again and again.",
+         scoring="Number of items the whole swarm brings to the nest in one trial. Each delivered item reappears elsewhere.",
+         ideas=["Look inside a robot while it brakes. When does it start to slow down?",
+                "Add obstacles. Does the trained controller cope, or does it have to be trained again?",
+                "Switch on \u201cAir pushes down\u201d under More settings. Do the robots avoid flying above each other?"],
+         params=_hover_params, robots=["crazyflie"]),
 ]
 
 SHARED = [
@@ -189,13 +356,26 @@ def task(key: str) -> Dict[str, Any]:
     return _find(TASKS, key, "task")
 
 
+def robot(key: str) -> Dict[str, Any]:
+    return _find(ROBOTS, key, "robot")
+
+
+def params(t: Dict[str, Any], r: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The settings of a task for one robot."""
+    if r["id"] not in t["robots"]:
+        raise ValueError(f"The {r['name']} cannot do this task")
+    return t["params"](r)
+
+
 def method(key: str) -> Dict[str, Any]:
     return _find(METHODS, key, "training method")
 
 
 def catalogue() -> Dict[str, Any]:
     """Everything the page needs to build its forms."""
-    return dict(tasks=[{k: v for k, v in t.items() if k not in ("build", "reward_scale")} for t in TASKS],
+    return dict(tasks=[dict({k: t[k] for k in ("id", "name", "score", "score_max", "about", "scoring", "ideas")},
+                            params={r: params(t, robot(r)) for r in t["robots"]}) for t in TASKS],
+                robots=[{k: r[k] for k in ("id", "name", "about")} for r in ROBOTS],
                 methods=METHODS, shared=SHARED)
 
 
@@ -230,8 +410,18 @@ def clean_setup(data: Any) -> Dict[str, Any]:
     if not isinstance(data, Mapping):
         raise ValueError("Expected a setup")
     t, m = task(data.get("task")), method(data.get("method", "evolution"))
-    return dict(task=t["id"], method=m["id"], world=clean(t["params"], data.get("world")),
+    r = robot(data.get("robot", "basic"))
+    if "robot" not in data and r["id"] not in t["robots"]:
+        r = robot(t["robots"][0])
+    return dict(task=t["id"], robot=r["id"], method=m["id"], world=clean(params(t, r), data.get("world")),
                 shared=clean(SHARED, data.get("shared")), training=clean(m["params"], data.get("training")))
+
+
+def default_name(setup: Dict[str, Any]) -> str:
+    parts = [task(setup["task"])["name"], method(setup["method"])["name"]]
+    if setup["robot"] != BASIC["id"]:
+        parts.insert(1, robot(setup["robot"])["name"])
+    return ", ".join(parts)
 
 
 # ------------------------------------------------------------------------------- experiment
@@ -241,18 +431,31 @@ NETWORKS = {"ctrnn": "CTRNNMultilayer", "mlp": "MultilayerPerceptron", "perceptr
 def build_config(setup: Dict[str, Any], output: str = "", workers: int = 1) -> Config:
     """The PyBotEvolver experiment of a setup returned by :func:`clean_setup`."""
     t, w, s, m = task(setup["task"]), setup["world"], setup["shared"], setup["training"]
-    sensors, env, evaluation, reward = t["build"](w)
+    r = robot(setup["robot"])
+    sensors, env, evaluation, reward = t["build"](r, w)
+    sensors += _own(r, w)
     steps = int(round(w["duration"] / DT))
-    actuators = [f"TwoWheelActuator_1=(classname=TwoWheelActuator, id=1, maxspeed={w['speed']})"]
-    if t["id"] == "forage":
-        actuators.append("PreyPickerActuator_2=(classname=PreyPickerActuator, id=2)")
+    walls = f", arena=1, width={w['size']}, height={w['size']}"
+    if r.get("flies"):
+        walls = ""
+        actuators = ["MultirotorActuator_1=(classname=MultirotorActuator, id=1)"]
+    elif r["id"] == "kilobot":
+        actuators = ["KilobotMotorActuator_1=(classname=KilobotMotorActuator, id=1)"]
+        if w["talk"]:
+            actuators.append("KilobotMessageActuator_3=(classname=KilobotMessageActuator, id=3, values=1)")
+    else:
+        actuators = [f"TwoWheelActuator_1=(classname=TwoWheelActuator, id=1, maxspeed={r['speed'] or w['speed']})"]
+    if "prey" in w:
+        # without stoprobot=0, a robot that always tries to pick something up never moves
+        reach = 0.2 if r.get("flies") else 0.1
+        actuators.append(f"PreyPickerActuator_2=(classname=PreyPickerActuator, id=2, stoprobot=0, maxpickdistance={reach})")
     evolving = setup["method"] == "evolution"
     if evolving:
         net = f"classname={NETWORKS[m['network']]}, hiddennodes={m['hidden']}"
         policy = f"policy=(classname=NetworkPolicy, network=({net}))"
     else:
-        r = f"classname={reward}" if reward else evaluation
-        policy = f"policy=(classname=TorchPolicy), reward=({r}, scale={t['reward_scale']})"
+        score = f"classname={reward}" if reward else evaluation
+        policy = f"policy=(classname=TorchPolicy), reward=({score}, scale={t['reward_scale']})"
     if s["controllers"] == 2:
         body = f"network=(inputs=auto, outputs=auto), groups=(a=(robots=even, {policy}), b=(robots=odd, {policy}))"
         controller = f"classname=PolicyController, {body}"
@@ -261,10 +464,10 @@ def build_config(setup: Dict[str, Any], output: str = "", workers: int = 1) -> C
     else:
         controller = f"classname=PolicyController, network=(inputs=auto, outputs=auto), {policy}"
     lines = [
-        "--robots classname=DifferentialDriveRobot, numberofrobots=%d, sensors=(%s), actuators=(%s)"
-        % (w["robots"], ", ".join(sensors), ", ".join(actuators)),
+        "--robots classname=%s, numberofrobots=%d%s, sensors=(%s), actuators=(%s)"
+        % (r["classname"], w["robots"], ", downwash=1" if w.get("downwash") else "", ", ".join(sensors), ", ".join(actuators)),
         f"--controllers {controller}",
-        f"--environment {env}, arena=1, width={w['size']}, height={w['size']}, steps={steps}",
+        f"--environment {env}{walls}, steps={steps}",
         f"--evaluation {evaluation}",
         f"--random-seed {s['seed']}",
     ]

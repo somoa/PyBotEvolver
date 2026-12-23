@@ -314,10 +314,10 @@ class Navigation3DEnvironment(Environment3D):
 
 
 def _register_evaluation():
-    from ..evolution.evaluation import EvaluationFunction
+    from ..evolution.evaluation import _PerRobotEvaluationFunction
 
     @register("evaluation")
-    class Navigation3DEvaluationFunction(EvaluationFunction):
+    class Navigation3DEvaluationFunction(_PerRobotEvaluationFunction):
         """Per step and robot: closeness to the target (1 - d / start distance), +1 while
         inside the target and -``collisionpenalty`` while touching an obstacle, the floor,
         the ceiling or another robot. Averaged over robots and steps (best is about 2)."""
@@ -333,8 +333,7 @@ def _register_evaluation():
             close = 1.0 - np.clip(d / np.maximum(env.start_distance, 1e-9), 0.0, 1.0)
             inside = d < env.target_radius
             f = close + inside - self.penalty * w.collided
-            n = np.maximum(w.robot_active.sum(-1), 1)
-            self.fitness += np.where(w.robot_active, f, 0.0).sum(-1) / n / w.steps
+            self.robot_fitness += np.where(w.robot_active, f, 0.0) / w.steps
 
     return Navigation3DEvaluationFunction
 

@@ -42,8 +42,8 @@ const guard = fn => async (...a) => { try { notice(''); return await fn(...a); }
 
 // ---------------------------------------------------------------- state
 let catalogue;
-const setup = { task: 'light', method: 'evolution', world: {}, shared: {}, training: {} };
-const memory = {};                      // settings of tasks and methods that are not on screen
+const setup = { robot: 'basic', task: 'light', method: 'evolution', world: {}, shared: {}, training: {} };
+const memory = {};                      // settings of robots, tasks and methods that are not on screen
 let runs = [];                          // the visitor's runs, newest first
 const details = new Map();              // run id -> {rows, ...} of the runs on the chart
 const slots = new Map();                // run id -> colour, fixed while the run is on the chart
@@ -55,6 +55,7 @@ const tests = [];
 const arena = new Arena($('arena'));
 const chart = new Chart($('curve'));
 const taskOf = id => catalogue.tasks.find(t => t.id === id);
+const robotOf = id => catalogue.robots.find(r => r.id === id);
 const methodOf = id => catalogue.methods.find(m => m.id === id);
 const format = (v, task) => v.toFixed(taskOf(task).score_max ? 2 : 1);
 const momentName = (run, row) => run.method === 'evolution' ? `generation ${row.k + 1}` : `${compact(row.x)} steps`;
@@ -101,16 +102,22 @@ function controls(box, params, values, changed) {
 const tile = (name, item, checked, pick, disabled = false) =>
   h('label', {}, h('input', { type: 'radio', name, value: item.id, checked, disabled, onchange: () => pick(item.id) }), item.name);
 
+const worldKey = () => `world-${setup.robot}-${setup.task}`;
+function change(what, id) {              // another robot or task, with the settings it had before
+  memory[worldKey()] = setup.world;
+  setup[what] = id;
+  if (!taskOf(setup.task).params[setup.robot]) setup.task = catalogue.tasks.find(t => t.params[setup.robot]).id;
+  setup.world = memory[worldKey()] || defaults(taskOf(setup.task).params[setup.robot]);
+  drawForm(); worldChanged(); refocus(what);
+}
+
 function drawForm() {
   const t = taskOf(setup.task), m = methodOf(setup.method);
-  $('tasks').replaceChildren(...catalogue.tasks.map(x => tile('task', x, x.id === t.id, id => {
-    memory['world-' + setup.task] = setup.world;
-    setup.task = id;
-    setup.world = memory['world-' + id] || defaults(taskOf(id).params);
-    drawForm(); worldChanged(); refocus('task');
-  })));
+  $('robots').replaceChildren(...catalogue.robots.map(x => tile('robot', x, x.id === setup.robot, id => change('robot', id))));
+  $('robot-about').textContent = robotOf(setup.robot).about;
+  $('tasks').replaceChildren(...catalogue.tasks.filter(x => x.params[setup.robot]).map(x => tile('task', x, x.id === t.id, id => change('task', id))));
   $('about').textContent = t.about;
-  controls('world', t.params, setup.world, worldChanged);
+  controls('world', t.params[setup.robot], setup.world, worldChanged);
   $('methods').replaceChildren(...catalogue.methods.map(x => tile('method', x, x.id === m.id, id => {
     memory['training-' + setup.method] = setup.training;
     setup.method = id;
@@ -160,6 +167,7 @@ async function load(keepTime = false) {     // fetch and show what should be on 
   } catch (e) { if (ticket === wanted) throw e; return; }
   if (ticket !== wanted) return;            // something newer was asked for meanwhile
   data.task = run ? run.task : setup.task;
+  meters = null;                            // this swarm may have other sensors
   arena.show(data, keepTime);
   $('time').max = data.seconds;
   $('crowd').value = data.robots;
@@ -174,7 +182,7 @@ function describeStage() {
   $('test').disabled = !run || moment === null;
   if (!run) {
     $('watching').textContent = 'Untrained robots';
-    $('watching-detail').textContent = `${taskOf(setup.task).name}, driven by a random network. Train them to see them improve.`;
+    $('watching-detail').textContent = `${robotOf(setup.robot).name}: ${taskOf(setup.task).name.toLowerCase()}, driven by a random network. Train them to see them improve.`;
     return;
   }
   $('watching').textContent = runName(run);
@@ -241,27 +249,29 @@ $('who').onchange = e => arena.select(+e.target.value);
 arena.onselect = i => { $('who').value = i; meters = null; };
 
 let meters = null;
-const direction = (a, n) => { const deg = Math.round(a * 180 / Math.PI) % 360; return { 0: 'front', 90: 'left', 180: 'back', 270: 'right' }[deg] || `${deg}°`; };
 function drawInside() {
   const n = arena.selected;
   if (n < 0) {
-    if (meters !== false) { meters = false; $('inside').replaceChildren(h('p', { class: 'empty' }, 'Click a robot in the arena to see what it senses and how it drives its wheels.')); }
+    if (meters !== false) { meters = false; $('inside').replaceChildren(h('p', { class: 'empty' }, 'Click a robot in the arena to see what it senses and what it does.')); }
     return;
   }
   const d = arena.data;
   if (!meters) {
     meters = [];
-    const row = (name, two) => { const bar = h('i'), num = h('span', { class: 'num' }); meters.push([bar, num]); return [h('span', {}, name), h('div', { class: two ? 'meter two' : 'meter' }, bar), num]; };
-    $('inside').replaceChildren(
-      ...d.sensors.map(s => h('div', { class: 'sense' }, h('h3', {}, s.angles ? `${s.name} sensor` : 'Load'),
-        h('div', { class: 'cells' }, ...(s.angles ? s.angles.flatMap(a => row(direction(a))) : row('carrying'))))),
-      h('div', { class: 'sense' }, h('h3', {}, 'Wheels'), h('div', { class: 'cells' }, ...row('left', true), ...row('right', true))));
+    const meter = (signed, name) => { const bar = h('i'), num = h('span', { class: 'num' }); meters.push([bar, num, signed]); return [h('div', { class: signed ? 'meter two' : 'meter', title: name }, bar), num]; };
+    const rows = x => h('div', { class: 'cells' }, ...x.labels.flatMap((name, i) => [h('span', {}, name), ...meter(x.signed[i], name)]));
+    const layers = s => {                    // a row for each direction, with a bar for each height
+      const out = ['below', 'level', 'above'].map(x => h('span', { class: 'soft' }, x));
+      for (let i = 0; i < s.n; i += s.layers) out.push(h('span', {}, s.labels[i].split(' ')[0]), ...s.labels.slice(i, i + s.layers).map(name => meter(false, name)[0]));
+      return h('div', { class: 'cells layers' }, h('span'), ...out);
+    };
+    $('inside').replaceChildren(...[...d.sensors, ...d.actions].map(x => h('div', { class: 'sense' }, h('h3', {}, x.name), x.layers > 1 ? layers(x) : rows(x))));
   }
-  const now = arena.inside(n), v = now.sensors.flat();
-  v.forEach((x, i) => { meters[i][0].style.width = x * 100 + '%'; meters[i][1].textContent = x.toFixed(2); });
-  [now.left, now.right].forEach((x, i) => {
-    const [bar, num] = meters[v.length + i], half = Math.min(1, Math.abs(x)) * 50;
-    bar.style.left = (x < 0 ? 50 - half : 50) + '%'; bar.style.width = half + '%'; num.textContent = x.toFixed(2);
+  const now = arena.inside(n);
+  [...now.sensors, ...now.actions].flat().forEach((x, i) => {
+    const [bar, num, signed] = meters[i], size = Math.min(1, Math.abs(x)) * (signed ? 50 : 100);
+    if (signed) bar.style.left = (x < 0 ? 50 - size : 50) + '%';
+    bar.style.width = size + '%'; num.textContent = x.toFixed(2);
   });
 }
 
@@ -272,7 +282,7 @@ const share = r => !r.last ? 0 : r.method === 'evolution' ? (r.last.k + 1) / r.s
 
 function changes(r) {                     // what makes this run different from the default one
   const t = taskOf(r.task), m = methodOf(r.method), out = [];
-  for (const [params, values] of [[t.params, r.setup.world], [m.params, r.setup.training], [catalogue.shared, r.setup.shared]])
+  for (const [params, values] of [[t.params[r.setup.robot], r.setup.world], [m.params, r.setup.training], [catalogue.shared, r.setup.shared]])
     for (const p of params) {
       const v = values[p.key];
       if (v === p.default) continue;
@@ -352,7 +362,7 @@ async function openRun(id) {
   }
   open = id; crowd = null; follow = true; moment = r.last ? r.last.k : null;
   history.replaceState(null, '', '#run=' + id);
-  memory['world-' + setup.task] = setup.world; memory['training-' + setup.method] = setup.training;
+  memory[worldKey()] = setup.world; memory['training-' + setup.method] = setup.training;
   Object.assign(setup, structuredClone(r.setup));       // so that "change one thing and train again" is easy
   drawForm(); showIdeas(); drawRuns(); drawChart(); describeStage();
   await load();
@@ -440,7 +450,7 @@ async function poll() {
 
 guard(async () => {
   catalogue = await api('catalogue');
-  setup.world = defaults(taskOf('light').params);
+  setup.world = defaults(taskOf(setup.task).params[setup.robot]);
   setup.shared = defaults(catalogue.shared);
   setup.training = defaults(methodOf('evolution').params);
   $('axis').replaceChildren(...[['x', 'Experience'], ['t', 'Time']].map(([v, name]) => h('label', {}, h('input', { type: 'radio', name: 'axis', value: v, checked: v === axis, onchange: () => { axis = v; drawChart(); } }), name)));

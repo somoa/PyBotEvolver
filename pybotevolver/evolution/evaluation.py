@@ -248,6 +248,8 @@ class GuidedForagingEvaluationFunction(EvaluationFunction):
     def update(self, simulator):
         w, env = simulator.world, simulator.environment
         d = norm(w.robot_pos, w.java_math)
+        if w.dims == 3:
+            d = np.hypot(d, w.robot_z - env.nest_height)
         carrying = w.carrying >= 0
         total = np.array(w.stats.get("foraged", np.zeros(w.E)), dtype=float)
         # share the prey that reached the nest in this step among the robots that dropped one there

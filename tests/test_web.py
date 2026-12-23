@@ -99,21 +99,79 @@ def test_guided_foraging_pays_only_for_deliveries():
 
 
 # ------------------------------------------------------------------------------- settings
-@pytest.mark.parametrize("task", [t["id"] for t in tasks.TASKS])
+PAIRS = [(t["id"], r) for t in tasks.TASKS for r in t["robots"]]
+
+
+@pytest.mark.parametrize("task,robot", PAIRS)
 @pytest.mark.parametrize("controllers", [1, 2])
-def test_every_task_can_be_previewed(task, controllers):
-    setup = tasks.clean_setup(dict(task=task, world=dict(duration=10), shared=dict(controllers=controllers)))
+def test_every_task_can_be_previewed(task, robot, controllers):
+    seconds = 40 if robot == "kilobot" else 10
+    setup = tasks.clean_setup(dict(task=task, robot=robot, world=dict(duration=seconds), shared=dict(controllers=controllers)))
     d = replay.record(*replay.untrained(setup), 1, setup)
-    assert d["frames"] == 101 and len(d["pose"]) == 101 * d["robots"] * 3
-    assert len(d["values"]) == 101 * d["robots"] * sum(s["n"] for s in d["sensors"])
+    cells = d["frames"] * d["robots"]
+    assert d["frames"] == 10 * seconds + 1 and len(d["pose"]) == cells * 3
+    assert len(d["values"]) == cells * sum(s["n"] for s in d["sensors"])
+    assert len(d["acts"]) == cells * sum(len(a["labels"]) for a in d["actions"])
+    for part in d["sensors"] + d["actions"]:       # what the page needs to list and draw each part
+        n = part.get("n", len(part["labels"]))
+        assert len(part["labels"]) == len(part["signed"]) == n
+        assert all(len(part[k]) == n for k in ("angles", "places", "beams") if k in part)
+    assert min(d["acts"]) >= -100 and max(d["acts"]) <= 100
+    assert ("z" in d) == (robot == "crazyflie")
+    if "z" in d:
+        assert len(d["z"]) == cells and 0 <= min(d["z"]) and max(d["z"]) <= 1000 * d["ceiling"]
+        assert len(d["prey_z"]) == d["frames"] * d["prey"]
     json.dumps(d, allow_nan=False)
+
+
+@pytest.mark.parametrize("task,robot", PAIRS)
+@pytest.mark.parametrize("method", ["evolution", "rl"])
+@pytest.mark.parametrize("end", ["min", "max"])
+def test_smallest_and_largest_settings_work(task, robot, method, end):
+    t = tasks.task(task)
+    world = {p["key"]: p[end] for p in tasks.params(t, tasks.robot(robot)) if p["type"] == "number"}
+    setup = tasks.clean_setup(dict(task=task, robot=robot, method=method, world=world))
+    make_simulator(tasks.build_config(setup), steps=1)
+
+
+def test_robots_have_their_own_tasks_and_limits():
+    with pytest.raises(ValueError):
+        tasks.clean_setup(dict(task="light", robot="crazyflie"))
+    with pytest.raises(ValueError):
+        tasks.clean_setup(dict(task="light", robot="thymio2", world=dict(size=7)))
+    assert tasks.clean_setup(dict(task="light"))["robot"] == "basic"
+    conf = tasks.build_config(tasks.clean_setup(dict(task="spread", robot="thymio2")))
+    assert conf["--robots"].classname() == "Thymio2Robot"
+    setup = tasks.clean_setup(dict(task="cross", robot="crazyflie", world=dict(downwash=True, ranger=False)))
+    conf = tasks.build_config(setup)
+    assert conf["--robots"].bool("downwash") and "Ranger" not in conf.to_conf()
+
+
+def test_navigation_scores_every_robot():
+    setup = tasks.clean_setup(dict(task="cross", robot="crazyflie"))
+    sim, ev = replay._simulator(*replay.untrained(setup), [1, 2], None)
+    sim.run()
+    each = ev.get_robot_fitness()
+    assert each.shape == (2, 3) and np.allclose(each.mean(-1), ev.get_fitness()) and np.ptp(each) > 0
+
+
+def test_guided_foraging_measures_height_in_3d():
+    setup = tasks.clean_setup(dict(task="hover", robot="crazyflie", method="rl"))
+    cfg = tasks.build_config(dict(setup, method="evolution", training=tasks.clean(tasks.METHODS[0]["params"], {})))
+    sim = make_simulator(cfg, genome=replay.untrained(setup)[1])
+    from pybotevolver.config import Args
+    ev = create_evaluation(sim, Args("classname=GuidedForagingEvaluationFunction"))
+    w, env = sim.world, sim.environment
+    w.robot_pos[0], w.robot_z[0], w.carrying[0] = 0, [env.nest_height, env.nest_height + 1, 0.1], [0, 1, -1]
+    ev.update(sim)
+    assert ev.get_robot_fitness()[0] == pytest.approx([0.7, 0.2 + 0.5 * (1 - 1 / env.forage_limit), 0])
 
 
 @pytest.mark.parametrize("bad", [
     None, dict(task="nope"), dict(task="light", method="nope"), dict(task="light", world=dict(robots=1000)),
     dict(task="light", world=dict(robots="5),plugins=(x")), dict(task="light", world=dict(goal="seek)")),
     dict(task="light", world=dict(see_robots=1)), dict(task="light", world=dict(speed=float("nan"))),
-    dict(task="light", world=[1]), dict(task="light", shared=dict(controllers=True))])
+    dict(task="light", robot="nope"), dict(task="light", robot=[1]), dict(task="light", world=[1]), dict(task="light", shared=dict(controllers=True))])
 def test_bad_settings_are_refused(bad):
     with pytest.raises(ValueError):
         tasks.clean_setup(bad)
@@ -170,11 +228,14 @@ def client(server, request):
     return Client(server.server_address[1], request.node.name)
 
 
-@pytest.mark.parametrize("method,controllers", [("evolution", 1), ("evolution", 2), ("rl", 1), ("rl", 2)])
-def test_train_watch_and_test(client, method, controllers):
+@pytest.mark.parametrize("method,controllers,robot", [
+    ("evolution", 1, "basic"), ("evolution", 2, "thymio2"), ("rl", 1, "epuck2"), ("rl", 2, "basic"),
+    ("evolution", 1, "crazyflie"), ("rl", 1, "crazyflie"), ("rl", 1, "kilobot")])
+def test_train_watch_and_test(client, method, controllers, robot):
     if method == "rl":
         pytest.importorskip("torch")
-    rid = client.train(dict(task="forage", method=method, world=dict(duration=10, robots=4), training=TINY[method],
+    task, seconds = dict(crazyflie=("hover", 10), kilobot=("light", 40)).get(robot, ("forage", 10))
+    rid = client.train(dict(task=task, robot=robot, method=method, world=dict(duration=seconds, robots=4), training=TINY[method],
                             shared=dict(controllers=controllers)))
     run = client.wait(rid, "done", "failed")
     assert run["state"] == "done", run["reason"]

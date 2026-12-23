@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
-from .tasks import clean_setup, method, task
+from .tasks import clean_setup, default_name
 from .worker import write_json
 
 ACTIVE = ("queued", "running")
@@ -38,6 +38,7 @@ class Run:
         self.process: Optional[subprocess.Popen] = None
         with open(os.path.join(folder, "setup.json")) as f:
             self.setup: Dict[str, Any] = json.load(f)
+        self.setup.setdefault("robot", "basic")  # runs from before there was a choice
 
     @property
     def id(self) -> str:
@@ -97,8 +98,7 @@ class RunManager:
             os.makedirs(folder)
             write_json(os.path.join(folder, "setup.json"), setup)
             run = Run(folder, dict(id=rid, owner=owner, number=number, state="queued", created=time.time(), reason=None,
-                                   name=name or f"{task(setup['task'])['name']}, {method(setup['method'])['name']}",
-                                   task=setup["task"], method=setup["method"]))
+                                   name=name or default_name(setup), task=setup["task"], method=setup["method"]))
             run.save()
             self.runs[rid] = run
             self._start_waiting()
