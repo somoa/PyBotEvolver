@@ -3,6 +3,7 @@ import pytest
 
 from pybotevolver import load_config, make_simulator, parse_conf_string
 from pybotevolver.evolution.evolution import genome_length
+from pybotevolver.sim import crazyflie
 
 BASE = """
 --robots classname=CrazyflieRobot,numberofrobots={n},{extra}
@@ -162,3 +163,52 @@ def test_example_runs(example):
     w = sim.world
     assert np.isfinite(w.robot_pos).all() and np.isfinite(sim.robot.attitude).all()
     assert np.all(w.robot_z >= w.robot_radius - 1e-9) and np.all(w.robot_z <= w.ceiling - w.robot_radius + 1e-9)
+
+
+def test_downwash_is_off_unless_asked_for():
+    for extra, on in (("", False), ("downwash=0,", False), ("downwash=1,", True)):
+        sim = sim_for(n=2, extra=extra)
+        put(sim, 1, 0.0, 0.0, 1.5)  # half a metre below the other
+        fly(sim, 0, 0, 0, 5)
+        assert (sim.world.robot_z[0, 1] < 1.45) == on
+        assert sim.world.robot_z[0, 0] == pytest.approx(2.0, abs=1e-3)  # the upper one feels nothing
+
+
+def test_downwash_matches_the_measured_thrust_loss():
+    sim = sim_for(n=2, extra="downwash=1,")
+    w, weight = sim.world, 0.029 * 9.81
+
+    def loss(aside, below):
+        put(sim, 0, 0.0, 0.0, 3.0)
+        put(sim, 1, aside, 0.0, 3.0 - below)
+        crazyflie._downwash(w.robot_pos, w.robot_z, w.robot_active, sim.robot.attitude, sim.robot.motors,
+                            sim.robot.wash)
+        assert not sim.robot.wash[0, 0].any()
+        return -sim.robot.wash[0, 1, 2] / weight
+
+    # arXiv:2507.09463: 30-35% at 13 cm, 2-5% at 62 cm, next to nothing 10-12 cm to the side
+    assert loss(0, 0.13) == pytest.approx(0.35, abs=0.02)
+    assert 0.02 < loss(0, 0.62) < 0.08
+    assert loss(0.12, 0.13) < 0.05
+    assert loss(0.06, 0.13) > 0.1
+    assert sim.robot.wash[0, 1, 4] < 0  # the rear rotors are deeper in the jet: nose up
+
+
+def test_lower_robot_sinks_and_recovers():
+    sim = sim_for(n=2, extra="downwash=1,")
+    put(sim, 1, 0.0, 0.0, 1.7)
+    lowest = 2.0
+    for _ in range(60):
+        fly(sim, 0, 0, 0, 1)
+        lowest = min(lowest, sim.world.robot_z[0, 1])
+    assert 1.4 < lowest < 1.6
+    assert sim.robot.velocity[0, 1] == pytest.approx([0, 0, 0], abs=0.02)
+
+
+def test_downwash_changes_nothing_for_robots_far_apart():
+    paths = []
+    for extra in ("", "downwash=1,"):
+        sim = sim_for(n=2, extra=extra)
+        fly(sim, 1, 0.5, 0.3, 15)
+        paths.append(np.concatenate([sim.world.robot_pos[0], sim.world.robot_z[0][:, None]], 1))
+    np.testing.assert_allclose(paths[0], paths[1], atol=1e-6)

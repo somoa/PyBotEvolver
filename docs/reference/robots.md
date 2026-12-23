@@ -182,6 +182,7 @@ A [Crazyflie 2.1](https://www.bitcraze.io/products/crazyflie-2-1-plus/) (aliases
 |---|---|---|
 | `radius` | 0.07 | Body radius in metres, out to the propeller tips |
 | `mass` | 0.029 | Mass in kg, below 0.049. Add the weight of decks: the real robot carries up to 15 g. |
+| `downwash` | off | `downwash=1` lets robots push down those flying below them with the air from their rotors |
 
 Unlike `MultirotorRobot`, it has flight dynamics:
 
@@ -195,10 +196,17 @@ Unlike `MultirotorRobot`, it has flight dynamics:
 The physics runs in steps of 2 ms inside each simulation step, which makes the robot slower to simulate
 than `MultirotorRobot` (about 4 times in `examples/crazyflie.conf`).
 
+With `downwash=1`, a robot flying below another loses thrust: about 35% at 13 cm, 16% at 30 cm and 7% at
+60 cm when it is straight below, and almost nothing once it is 13 cm to the side. It sinks 15 to 30 cm
+before its controller recovers, and off centre it is also tilted. The jet's shape and the loss are fitted
+to [measurements with Crazyflies](https://arxiv.org/abs/2507.09463). The pushes of several robots are
+added up, the jet reaches the lower robot at once and is not bent by the upper robot's motion, and the
+upper robot feels nothing. Turn it on for swarms that fly above each other.
+
 Its own sensors are [`CrazyflieRangerSensor` and `CrazyflieVelocitySensor`](sensors.md#crazyflie-sensors).
 The flight controller knows the robot's exact speed and attitude; the real robot has to estimate them,
-which needs a Flow deck or a positioning system. Also not modelled: the battery running down, the wind
-that robots blow onto those below them, and the lift near the floor. A carried prey weighs nothing.
+which needs a Flow deck or a positioning system. Also not modelled: the battery running down and the extra
+lift near the floor. A carried prey weighs nothing.
 
 Mass, arm length, thrust and controller gains come from the
 [Crazyflie firmware](https://github.com/bitcraze/crazyflie-firmware), the inertia from

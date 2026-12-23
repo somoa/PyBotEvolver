@@ -14,6 +14,9 @@ rotor speed are from Luis and Le Ny, "Design of a Trajectory Tracking Controller
 (arXiv:1608.05786), the motor lag from Eschmann et al., "Data-Driven System Identification of Quadrotors
 Subject to Motor Delays" (arXiv:2404.07837) and the rotor drag from gym-pybullet-drones
 (https://github.com/utiasDSL/gym-pybullet-drones).
+
+The optional downwash (``downwash=1``) follows the air jet and the thrust losses that "Influence of Static
+and Dynamic Downwash Interactions on Multi-Quadrotor Systems" (arXiv:2507.09463) measured with Crazyflies.
 """
 from __future__ import annotations
 
@@ -46,6 +49,13 @@ MAX_TILT = 20.0              # degrees
 THRUST_BASE, THRUST_MIN = 36000.0, 20000.0
 THRUST_CORRECTION = 32767.0
 
+# Downwash. The jet below a robot slows down and widens with the distance s along it (all lengths in ARM):
+# speed ~ JET_DECAY / (s + JET_ORIGIN), half-width JET_SPREAD * (s + JET_ORIGIN).
+JET_DECAY, JET_SPREAD, JET_ORIGIN = 9.508, 0.0667, 6.0585
+JET_CORE = 2.0               # half-width that the spacing of the rotors adds to the jet
+JET_START = 2.5              # the jet builds up over this distance
+WASH_LOSS = 0.73             # chosen to lose 35% of the thrust at s = 4, as measured
+
 RANGE = 4.0                  # of the VL53L1x distance sensors, m
 
 
@@ -57,14 +67,15 @@ def _clip_py(x, limit):
 _clip = _maybe_jit(_clip_py)
 
 
-def _fly_py(pos, z, ori, setpoint, stop, active, mass, dt, substeps, vel, quat, rates, motors, integral, yaw_goal):
-    """Advance every robot by ``dt`` seconds. ``setpoint`` holds forward speed (m/s), yaw rate (rad/s)
+def _fly_py(pos, z, ori, setpoint, active, mass, h, substeps, vel, quat, rates, spin_up, motors, integral, yaw_goal,
+            wash):
+    """Advance every robot by ``substeps`` steps of ``h`` seconds. ``setpoint`` holds forward speed (m/s), yaw rate (rad/s)
     and climb rate (m/s). ``quat`` (w, x, y, z) turns body axes (forward, left, up) into world axes,
-    ``rates`` are the body's turning rates and ``motors`` the rotor speeds (rad/s): front right, back
+    ``rates`` are the body's turning rates, ``spin_up`` how fast roll and pitch rate change and ``motors`` the rotor speeds (rad/s): front right, back
     right, back left, front left. ``integral`` keeps the controllers' integral terms: forward, left and
-    vertical speed, then roll, pitch and yaw angle, then roll, pitch and yaw rate."""
+    vertical speed, then roll, pitch and yaw angle, then roll, pitch and yaw rate. ``wash`` is the
+    downwash: force along world x, y, z and torque about the body's roll and pitch axes."""
     E, N = ori.shape
-    h = dt / substeps
     lag = 1.0 - math.exp(-h / MOTOR_LAG)
     deg = 180.0 / math.pi
     for e in range(E):
@@ -72,9 +83,6 @@ def _fly_py(pos, z, ori, setpoint, stop, active, mass, dt, substeps, vel, quat, 
             if not active[e, n]:
                 continue
             forward, turn, climb = setpoint[e, n, 0], setpoint[e, n, 1], setpoint[e, n, 2]
-            if stop[e, n] > 0:  # it cannot stop dead in the air: it brakes
-                forward = turn = climb = 0.0
-                stop[e, n] -= 1
             x, y, alt = pos[e, n, 0], pos[e, n, 1], z[e, n]
             vx, vy, vz = vel[e, n, 0], vel[e, n, 1], vel[e, n, 2]
             qw, qx, qy, qz = quat[e, n, 0], quat[e, n, 1], quat[e, n, 2], quat[e, n, 3]
@@ -82,7 +90,8 @@ def _fly_py(pos, z, ori, setpoint, stop, active, mass, dt, substeps, vel, quat, 
             m0, m1, m2, m3 = motors[e, n, 0], motors[e, n, 1], motors[e, n, 2], motors[e, n, 3]
             i = integral[e, n]
             goal = yaw_goal[e, n]
-            dp = dq = 0.0
+            dp, dq = spin_up[e, n, 0], spin_up[e, n, 1]
+            wx, wy, wz, wp, wq = wash[e, n, 0], wash[e, n, 1], wash[e, n, 2], wash[e, n, 3], wash[e, n, 4]
             roll_goal = pitch_goal = thrust = 0.0
             yaw = 0.0
             for k in range(substeps):
@@ -142,8 +151,8 @@ def _fly_py(pos, z, ori, setpoint, stop, active, mass, dt, substeps, vel, quat, 
                 f2, f3 = THRUST_PER_SPEED2 * m2 * m2, THRUST_PER_SPEED2 * m3 * m3
 
                 # rotation
-                dp = (ARM * (f2 + f3 - f0 - f1) + (IYY - IZZ) * q * r) / IXX
-                dq = (ARM * (f1 + f2 - f0 - f3) + (IZZ - IXX) * r * p) / IYY
+                dp = (ARM * (f2 + f3 - f0 - f1) + wp + (IYY - IZZ) * q * r) / IXX
+                dq = (ARM * (f1 + f2 - f0 - f3) + wq + (IZZ - IXX) * r * p) / IYY
                 dr = (TORQUE_PER_THRUST * (f0 + f2 - f1 - f3) + (IXX - IYY) * p * q) / IZZ
                 p += dp * h
                 q += dq * h
@@ -163,9 +172,9 @@ def _fly_py(pos, z, ori, setpoint, stop, active, mass, dt, substeps, vel, quat, 
                 along = vx * ux + vy * uy_ + vz * uz  # speed along the rotor axis
                 kxy, extra = DRAG_XY * spin, (DRAG_Z - DRAG_XY) * spin * along
                 f = f0 + f1 + f2 + f3 - extra
-                vx += h * (f * ux - kxy * vx) / mass
-                vy += h * (f * uy_ - kxy * vy) / mass
-                vz += h * ((f * uz - kxy * vz) / mass - GRAVITY)
+                vx += h * (f * ux - kxy * vx + wx) / mass
+                vy += h * (f * uy_ - kxy * vy + wy) / mass
+                vz += h * ((f * uz - kxy * vz + wz) / mass - GRAVITY)
                 x += h * vx
                 y += h * vy
                 alt += h * vz
@@ -175,6 +184,7 @@ def _fly_py(pos, z, ori, setpoint, stop, active, mass, dt, substeps, vel, quat, 
             vel[e, n, 0], vel[e, n, 1], vel[e, n, 2] = vx, vy, vz
             quat[e, n, 0], quat[e, n, 1], quat[e, n, 2], quat[e, n, 3] = qw, qx, qy, qz
             rates[e, n, 0], rates[e, n, 1], rates[e, n, 2] = p, q, r
+            spin_up[e, n, 0], spin_up[e, n, 1] = dp, dq
             motors[e, n, 0], motors[e, n, 1], motors[e, n, 2], motors[e, n, 3] = m0, m1, m2, m3
             yaw_goal[e, n] = (goal + math.pi) % (2 * math.pi) - math.pi
 
@@ -182,11 +192,63 @@ def _fly_py(pos, z, ori, setpoint, stop, active, mass, dt, substeps, vel, quat, 
 _fly = _maybe_jit(_fly_py)
 
 
+def _downwash_py(pos, z, active, quat, motors, wash):
+    """Force (world axes) and roll and pitch torque of the jets of the other robots on each robot. A jet
+    leaves a robot against its thrust and pushes on each rotor it hits in proportion to its speed
+    squared, and so to the thrust that makes it. The pushes of several jets add up."""
+    E, N = active.shape
+    for e in range(E):
+        for n in range(N):
+            for k in range(5):
+                wash[e, n, k] = 0.0
+            if not active[e, n]:
+                continue
+            w, a, b, c = quat[e, n, 0], quat[e, n, 1], quat[e, n, 2], quat[e, n, 3]
+            fx, fy, fz = 1 - 2 * (b * b + c * c), 2 * (a * b + w * c), 2 * (a * c - w * b)  # forward
+            lx, ly, lz = 2 * (a * b - w * c), 1 - 2 * (a * a + c * c), 2 * (b * c + w * a)  # left
+            ux, uy, uz = 2 * (a * c + w * b), 2 * (b * c - w * a), 1 - 2 * (a * a + b * b)  # up
+            for j in range(N):
+                if j == n or not active[e, j]:
+                    continue
+                w, a, b, c = quat[e, j, 0], quat[e, j, 1], quat[e, j, 2], quat[e, j, 3]
+                jx, jy, jz = -2 * (a * c + w * b), -2 * (b * c - w * a), 2 * (a * a + b * b) - 1  # along the jet
+                dx, dy, dz = pos[e, n, 0] - pos[e, j, 0], pos[e, n, 1] - pos[e, j, 1], z[e, n] - z[e, j]
+                if dx * jx + dy * jy + dz * jz <= -2 * ARM:
+                    continue
+                thrust = 0.0
+                for m in range(4):
+                    thrust += THRUST_PER_SPEED2 * motors[e, j, m] ** 2
+                for m in range(4):  # rotors: front right, back right, back left, front left
+                    front = ARM if m == 0 or m == 3 else -ARM
+                    left = ARM if m >= 2 else -ARM
+                    x, y, h = dx + front * fx + left * lx, dy + front * fy + left * ly, dz + front * fz + left * lz
+                    s = x * jx + y * jy + h * jz
+                    if s <= 0:
+                        continue
+                    off2 = max(x * x + y * y + h * h - s * s, 0.0) / (ARM * ARM)
+                    s /= ARM
+                    speed = JET_DECAY / (max(s, JET_START) + JET_ORIGIN)
+                    wide = JET_SPREAD * (s + JET_ORIGIN)
+                    push = (WASH_LOSS * thrust / 4 * speed * speed * min(s / JET_START, 1.0)
+                            * math.exp(-2 * math.log(2.0) * off2 / (wide * wide + JET_CORE * JET_CORE)))
+                    wash[e, n, 0] += push * jx
+                    wash[e, n, 1] += push * jy
+                    wash[e, n, 2] += push * jz
+                    lift = push * (jx * ux + jy * uy + jz * uz)  # part along the rotor axis, usually negative
+                    wash[e, n, 3] += left * lift
+                    wash[e, n, 4] -= front * lift
+
+
+_downwash = _maybe_jit(_downwash_py)
+
+
 # ----------------------------------------------------------------------------- robot
 @register("robot", "Crazyflie", "Crazyflie21Robot")
 class CrazyflieRobot(MultirotorRobot):
     """Crazyflie 2.1. Starts hovering. The commands of its ``MultirotorActuator`` are goals for the
-    flight controller, which tilts the body and drives the motors to reach them."""
+    flight controller, which tilts the body and drives the motors to reach them.
+
+    ``downwash=1`` lets robots push down those below them with the air from their rotors (off by default)."""
 
     max_speed = 1.0  # the firmware's default speed limits, m/s
     max_climb = 1.0
@@ -200,6 +262,7 @@ class CrazyflieRobot(MultirotorRobot):
         most = 4 * MAX_THRUST / GRAVITY
         if not 0 < self.mass < most:
             raise ValueError(f"CrazyflieRobot: mass must be above 0 and below {most:.3f} kg, the most it can lift")
+        self.downwash = args.bool("downwash")
         self.substeps = max(1, int(round(world.dt / TIME_STEP)))
         super().__init__(world, args)
 
@@ -212,6 +275,8 @@ class CrazyflieRobot(MultirotorRobot):
         self.attitude[..., 0] = np.cos(w.robot_ori / 2)
         self.attitude[..., 3] = np.sin(w.robot_ori / 2)
         self.rates = np.zeros(shape + (3,))         # turning rates about the body axes, rad/s
+        self.spin_up = np.zeros(shape + (2,))       # how fast the roll and pitch rates change
+        self.wash = np.zeros(shape + (5,))          # force and torque of the other robots' downwash
         self.motors = np.full(shape + (4,), math.sqrt(self.mass * GRAVITY / 4 / THRUST_PER_SPEED2))  # rad/s
         self.integral = np.zeros(shape + (9,))
         hover = self.mass * GRAVITY / 4 / MAX_THRUST * UNITS
@@ -241,9 +306,17 @@ class CrazyflieRobot(MultirotorRobot):
     def move(self) -> None:
         w = self.world
         self._follow_changes()
-        _fly(w.robot_pos, w.robot_z, w.robot_ori, w.thrust, w.stop_timestep, w.robot_active, float(self.mass),
-             float(w.dt), self.substeps, self.velocity, self.attitude, self.rates, self.motors, self.integral,
-             self.yaw_goal)
+        braking = w.stop_timestep > 0  # it cannot stop dead in the air
+        goals = np.where(braking[..., None], 0.0, w.thrust)
+        w.stop_timestep[braking] -= 1
+        # with downwash the robots act on each other, so they advance together in short blocks
+        block = VELOCITY_LOOP_EVERY if self.downwash else self.substeps
+        for k in range(0, self.substeps, block):
+            if self.downwash:
+                _downwash(w.robot_pos, w.robot_z, w.robot_active, self.attitude, self.motors, self.wash)
+            _fly(w.robot_pos, w.robot_z, w.robot_ori, goals, w.robot_active, float(self.mass),
+                 float(w.dt / self.substeps), min(block, self.substeps - k), self.velocity, self.attitude, self.rates,
+                 self.spin_up, self.motors, self.integral, self.yaw_goal, self.wash)
         self._remember_pose()
 
 
