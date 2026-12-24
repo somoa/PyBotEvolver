@@ -30,6 +30,11 @@ VALUE_LABELS = {"PreyCarriedSensor": (["carrying"], [0]),
                 "CrazyflieVelocitySensor": (["forward", "left", "up"], [1, 1, 1])}
 
 
+OUTPUT_LABELS = {"TwoWheelActuator": ["left wheel", "right wheel"], "PreyPickerActuator": ["pick up"],
+                 "KilobotMotorActuator": ["left motor", "right motor"], "KilobotMessageActuator": ["message"],
+                 "MultirotorActuator": ["forward", "turn left", "climb"]}
+
+
 def _population(folder: str, checkpoint: int) -> str:
     path = os.path.join(folder, "populations", f"population{int(checkpoint)}.npz")
     if not os.path.exists(path):
@@ -72,6 +77,28 @@ def checkpoint_config(folder: str, setup: Dict[str, Any], checkpoint: int, bmap=
     return cfg, None
 
 
+def networks(cfg: Config, genome, setup: Dict[str, Any]) -> Dict[str, Any]:
+    """The evolved networks as neurons [kind, label, x, y] and links [from, to, weight, remembers]."""
+    from ..controllers.graph import network_graphs
+    from ..experiment import make_simulator
+    if genome is None:
+        raise LookupError("Only evolution has a network to draw")
+    controller = make_simulator(cfg, steps=1).controller
+    inputs = []
+    for i in controller.inputs:
+        s = describe_sensor(i.sensor)
+        name = s["name"].replace(" sensors", "").replace(" sensor", "")
+        inputs += [name if label == name.lower() else f"{name}, {label}" for label in s["labels"][:i.n]]
+    outputs = [label for o in controller.outputs for label in OUTPUT_LABELS[type(o.actuator).__name__][:o.n]]
+    try:
+        graphs = network_graphs(controller, genome, inputs, outputs)
+    except ValueError:                   # a network of fixed shape
+        raise LookupError("The shape of this network did not evolve")
+    return dict(networks=[dict(name=g.name, hidden=g.hidden, links=[[a, b, round(w, 3), int(r)] for a, b, w, r in g.links],
+                               neurons=[[k, label, *np.round(at, 4).tolist()] for (k, label, _), at in zip(g.neurons, g.positions())])
+                          for g in graphs])
+
+
 def group_names(setup: Dict[str, Any]):
     return ["a", "b"] if setup["shared"]["controllers"] == 2 else ["all"]
 
@@ -79,7 +106,7 @@ def group_names(setup: Dict[str, Any]):
 def untrained(setup: Dict[str, Any]):
     """(config, genome) of a random network for ``setup``, to preview a task before training."""
     cfg = build_config(dict(setup, method="evolution", training=dict(network="ctrnn", hidden=5, selection="best",
-                                                                     population=10, generations=1, samples=1,
+                                                                     growth=1, population=10, generations=1, samples=1,
                                                                      mutation=0.1)))
     from ..experiment import make_simulator
     n = make_simulator(cfg, steps=1).genome_length

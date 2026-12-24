@@ -11,6 +11,7 @@ pybotevolver view     EXPERIMENT|FOLDER [--generation N] [--seed S] [--steps N]
                       [--speed K] [--interval MS] [--save FILE.gif|FILE.mp4] [--cell "C;R"]
 pybotevolver posteval EXPERIMENT|FOLDER [--samples N] [--seed S] [--generation N] [--workers N] [--cell "C;R"]
 pybotevolver map      FOLDER [--save FILE.png] [--solutions N] [--bins "A;B"] [--generation N] [--no-plot]
+pybotevolver network  FOLDER [--save FILE.png] [--generation N] [--cell "C;R"] [--no-plot]
 pybotevolver info     EXPERIMENT
 pybotevolver bench    EXPERIMENT [--worlds N]
 pybotevolver convert  EXPERIMENT OUTPUT.yaml|OUTPUT.json|OUTPUT.conf
@@ -114,6 +115,10 @@ pybotevolver posteval runs/forage --generation 50 --samples 200
 
 For runs with a `--behaviour` section: draws the best controller found for each kind of behaviour, and
 lists a few good ones that differ. See [Novelty search and MAP-Elites](diversity.md#using-the-map).
+
+## network
+
+For runs evolved with [NEAT](cmaes-neat.md#neat): lists the connections of the best network and draws it.
 
 ## info
 

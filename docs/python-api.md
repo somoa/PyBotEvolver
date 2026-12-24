@@ -56,6 +56,9 @@ scores = post_evaluate(cfg, g, samples=200)   # one fitness per sample
 print(scores.mean(), scores.std())
 ```
 
+`evolved_networks(cfg)` gives the neurons and connections of a network evolved with
+[NEAT](cmaes-neat.md#neat); each has a `plot()`.
+
 ## Run a simulation step by step
 
 ```python

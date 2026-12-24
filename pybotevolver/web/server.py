@@ -11,6 +11,7 @@
     GET    /api/runs/ID/replay?checkpoint=K&seed=S&robots=N&cell=C,R
     GET    /api/runs/ID/test?checkpoint=K&robots=N&cell=C,R
     GET    /api/runs/ID/map?checkpoint=K   behaviour map of an evolution
+    GET    /api/runs/ID/network?checkpoint=K&cell=C,R   neurons and connections grown by NEAT
     GET    /api/runs/ID/experiment    the run as an experiment file
 
 A visitor is whoever sends the same ``X-Visitor`` header, a random string the page keeps in
@@ -121,6 +122,13 @@ class App:
             _, (cfg, genome) = self._controller(rid, checkpoint, cell)
             return replay.test(cfg, genome, robots)
         return self.cache.get(("test", rid, checkpoint, robots, cell), make)
+
+    def network(self, rid, checkpoint, cell=None):
+        setup, (cfg, genome) = self._controller(rid, checkpoint, cell)
+        try:
+            return replay.networks(cfg, genome, setup)
+        except LookupError as e:
+            raise RunError(str(e), 404)
 
     def experiment(self, rid):
         return build_config(self.runs.get(rid).setup, output=f"runs/{rid}", workers=0).to_conf()
@@ -261,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
                     cell = tuple(int(x) for x in cell.split(","))
                 if what == "map":
                     return self._json(app.map(rid, integer("checkpoint", 0, 0, 10 ** 6)))
+                if what == "network":
+                    return self._json(app.network(rid, integer("checkpoint", 0, 0, 10 ** 6), cell))
                 if what == "replay":
                     return self._json(app.replay(rid, integer("checkpoint", 0, 0, 10 ** 6),
                                                  integer("seed", 1, 0, MAX_SEED), robots, cell))

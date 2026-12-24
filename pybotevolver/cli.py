@@ -4,6 +4,7 @@
     pybotevolver view     experiment.conf | output_folder [--generation N] [--save run.gif]
     pybotevolver posteval experiment.conf | output_folder [--samples 100]
     pybotevolver map      output_folder [--save map.png]
+    pybotevolver network  output_folder [--save network.png]
     pybotevolver info     experiment.conf
     pybotevolver bench    experiment.conf [--worlds 200]
     pybotevolver convert  experiment.conf experiment.yaml
@@ -133,6 +134,39 @@ def cmd_map(a):
         plt.show()
 
 
+def cmd_network(a):
+    from .experiment import evolved_networks
+    cfg = _resolve(a.config, a.extra)
+    genome = _genome(cfg, a.generation, a.cell)
+    if genome is None:
+        raise SystemExit("No evolved population found")
+    try:
+        graphs = evolved_networks(cfg, genome)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    for g in graphs:
+        print(f"{'Network' if len(graphs) == 1 else 'Network of group ' + g.name}: {g.hidden} hidden neurons, {len(g.links)} connections")
+        for s, t, w, remembers in g.links:
+            print(f"  {g.neurons[s][1]} -> {g.neurons[t][1]}  {w:.2f}{'  (previous step)' if remembers else ''}")
+    if a.no_plot:
+        return
+    import matplotlib
+    if a.save:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    inputs = sum(n[2] == 0 for n in graphs[0].neurons)
+    fig, axes = plt.subplots(1, len(graphs), figsize=(7 * len(graphs), 0.8 + 0.42 * max(6, inputs)), squeeze=False)
+    for ax, g in zip(axes[0], graphs):
+        g.plot(ax)
+        if len(graphs) > 1:
+            ax.set_title(g.name)
+    if a.save:
+        fig.savefig(a.save, dpi=150, bbox_inches="tight")
+        print(f"Saved {a.save}")
+    else:
+        plt.show()
+
+
 def cmd_info(a):
     from .experiment import make_simulator
     cfg = _resolve(a.config, a.extra)
@@ -211,7 +245,7 @@ def cmd_web(a):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
-    if argv and argv[0] not in ("evolve", "view", "posteval", "map", "info", "bench", "convert", "train-rl", "web", "-h", "--help"):
+    if argv and argv[0] not in ("evolve", "view", "posteval", "map", "network", "info", "bench", "convert", "train-rl", "web", "-h", "--help"):
         argv = ["evolve"] + argv
     p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -256,6 +290,14 @@ def main(argv=None):
     m.add_argument("--save", help="save the picture (.png, .pdf...) instead of showing it")
     m.add_argument("--no-plot", action="store_true", help="only print")
     m.set_defaults(fn=cmd_map)
+
+    n = sub.add_parser("network", help="show the neurons and connections of a network evolved with NEAT")
+    common(n)
+    n.add_argument("--generation", type=int)
+    n.add_argument("--cell", help='a cell of the behaviour map instead of the best, e.g. "3;7"')
+    n.add_argument("--save", help="save the picture (.png, .pdf...) instead of showing it")
+    n.add_argument("--no-plot", action="store_true", help="only print")
+    n.set_defaults(fn=cmd_network)
 
     i = sub.add_parser("info", help="show sensors, actuators and genome length")
     common(i)

@@ -69,6 +69,18 @@ def map_from_file(path: str, bins=None, names=None):
     return out
 
 
+def evolved_networks(config: Config, genome: Optional[np.ndarray] = None):
+    """The neurons and connections of a genome evolved with NEAT (default: the best one), as a list
+    with one :class:`~pybotevolver.controllers.graph.NetworkGraph` for each evolved controller. Draw
+    one with its ``plot()``."""
+    from .controllers.graph import network_graphs
+    if genome is None:
+        genome = best_genome(config)
+        if genome is None:
+            raise FileNotFoundError("No evolved population found")
+    return network_graphs(make_simulator(config, steps=1).controller, np.asarray(genome))
+
+
 def _population_path(config: Config, generation: Optional[int]) -> Optional[str]:
     """File of the generation to load, or None if there is none."""
     _ensure_loaded()
