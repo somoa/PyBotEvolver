@@ -95,6 +95,8 @@ class KilobotLightSensor(Sensor):
     where 1 is the gain of walking straight to the light at 1 cm/s. Kilobot programs compare
     readings like this to find a light."""
 
+    limits = (-1.0, 1.0)
+
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
         self.range = args.float("range", 1.0)

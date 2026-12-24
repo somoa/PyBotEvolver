@@ -195,6 +195,13 @@ class BrakeNNOutput(NNOutput):       # found automatically: actuator name with N
         self.actuator.brake = v[..., 0] > 0.5
 ```
 
+## Exporting your own network
+
+[`pybotevolver export`](real-robots.md) asks the network for its weights with `spec()`. A network of your own
+can be exported if `spec()` returns one of the two kinds that the exported programs know, `layers` or `ctrnn`.
+See the networks in `pybotevolver/controllers/networks.py`. For another kind, add it to
+`pybotevolver/deploy/runtime.py` (Python), `ccode.py` (C) and `aseba.py` (Thymio) as well.
+
 ## A 3D environment
 
 Subclass `Environment3D` from `pybotevolver.sim.sim3d`. It sets up the ceiling and

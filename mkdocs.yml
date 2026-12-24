@@ -15,6 +15,7 @@ nav:
       - Web app: web.md
       - 3D worlds: 3d.md
       - Deep reinforcement learning: rl.md
+      - Real robots: real-robots.md
       - Python API: python-api.md
       - Coming from JBotEvolver: jbotevolver.md
       - Extending the simulator: extending.md

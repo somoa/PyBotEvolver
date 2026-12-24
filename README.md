@@ -39,6 +39,7 @@ pybotevolver posteval runs/forage --samples 100
 pybotevolver info examples/forage.conf        # sensors, actuators, genome length
 pybotevolver bench examples/forage.conf       # simulation speed on one core
 pybotevolver convert examples/forage.conf forage.yaml
+pybotevolver export runs/thymio_explore       # a program for a real Thymio II or e-puck2
 ```
 
 Any subcommand accepts `--set "--section key=value"` to override part of the experiment, for
@@ -72,17 +73,17 @@ Output folders follow the Java layout: `_arguments.conf`, `_fitness.log`,
 | Kind | Components |
 |---|---|
 | Robots | DifferentialDriveRobot, Thymio2Robot, EPuck2Robot, KilobotRobot, MultirotorRobot, CrazyflieRobot |
-| Sensors | Nest, TeamNest, Prey, Robot, Light, RobotRGBColor, WallRay, PreyCarried, InNest, Compass, Position, NearRobot, DoubleParameter, ThymioProximity, ThymioGround, EPuckProximity, EPuckDistance, KilobotLight, KilobotNeighbor, CrazyflieRanger, CrazyflieVelocity |
+| Sensors | Nest, TeamNest, Prey, Robot, Light, RobotRGBColor, WallRay, PreyCarried, InNest, Compass, Position, NearRobot, DoubleParameter, ThymioProximity, ThymioGround, EPuckProximity, EPuckDistance, EPuckLight, KilobotLight, KilobotNeighbor, CrazyflieRanger, CrazyflieVelocity |
 | Actuators | TwoWheel, PreyPicker, RobotColor, RobotRGBColor, KilobotMotor, KilobotMessage |
 | Networks | CTRNNMultilayer, MultilayerPerceptron, Perceptron |
 | Controllers | NeuralNetwork, Policy (a different policy per group of robots), Dummy, RandomRobot |
 | Policies | Network (evolved), SB3 and Torch (trained with RL), Constant, Random |
 | Environments | Empty, Scattered, RoundForage, TwoNestForage, GroupedPrey, DoubleLightPole, Phototaxis, plus walls or a walled arena for any of them |
-| Evaluation | Foraging, SimpleForaging, StayAtDistanceToNest, PreyAggregation, TwoNestForaging, Phototaxis, Photophobia, Aggregation, Coverage, GuidedForaging |
+| Evaluation | Foraging, SimpleForaging, StayAtDistanceToNest, PreyAggregation, TwoNestForaging, Phototaxis, Photophobia, Aggregation, Coverage, Exploration, GuidedForaging |
 | Evolution | Generational with MuLambda, MuPlusLambda and SimpleGA populations, increasing samples and steps |
 | Executors | Sequential, Parallel (multiprocessing; `Conillon` configs map here) |
 
-Not ported: aquatic drones, Raspberry Pi and Thymio hardware code, Blender export, the
+Not ported: aquatic drones, Raspberry Pi hardware code, Blender export, the
 configuration GUI and co-evolution.
 
 ## 3D worlds
@@ -130,6 +131,18 @@ pybotevolver train-rl examples/heterogeneous_rl.conf   # two groups learning at 
 | `pybotevolver.rl.RobotParallelEnv` | PettingZoo `ParallelEnv`, one agent per robot |
 | `pybotevolver.rl.MultiGroupPPO` | Trains several groups of robots at the same time |
 | `pybotevolver.rl.train_rl` | Trains from the `--rl` section of an experiment (also `pybotevolver train-rl`) |
+
+## Real robots
+
+Controllers trained for the Thymio II or the e-puck2 can be exported as programs for the real robot,
+and `--variation level=1` trains them with small random flaws in sensors and motors so that they cope
+with the real world. The programs have not been tried on physical robots yet. See
+[`docs/real-robots.md`](docs/real-robots.md).
+
+```bash
+pybotevolver evolve examples/thymio_explore.conf
+pybotevolver export runs/thymio_explore       # open the .aesl file in Aseba Studio
+```
 
 ## How it is fast
 

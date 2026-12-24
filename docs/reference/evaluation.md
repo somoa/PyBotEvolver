@@ -20,6 +20,7 @@ samples.
 | `PhotophobiaEvaluationFunction` | Phototaxis | The opposite: per step and robot, the distance to the light divided by `distance` (default the arena diagonal), up to 1, minus the same wall penalty |
 | `AggregationEvaluationFunction` | Scattered, or any 2D environment | Per step and robot: closeness to every other robot, averaged (1 when touching, 0 at `distance`, default 2 m), divided by the number of steps. Between 0 and 1. Scores every robot separately. |
 | `CoverageEvaluationFunction` | Scattered, or any 2D environment | Floor within `radius` (default 0.6 m) of a robot, divided by the most the swarm could cover, averaged over the steps. `cell` (default 0.2 m) is the size of the squares it counts. Scores every robot separately: a spot counts for the closest robot. |
+| `ExplorationEvaluationFunction` | Scattered, or any 2D environment | The share of the arena's squares that robots have visited, minus `wallpenalty` (default 0.5) times the share of the time spent touching something. `cell` (default 0.2 m) is the size of a square. |
 | `GuidedForagingEvaluationFunction` | RoundForage, AerialForage | Meant as a [reinforcement learning](../rl.md) reward. Each robot scores `delivery` (default 1) per prey it brings home, and holds `pickup` (0.2) plus up to `carry` (0.5) while carrying one towards the nest. |
 | `EmptyEvaluationFunction` | any | Always 0. Useful for watching an environment. |
 

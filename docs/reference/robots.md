@@ -73,7 +73,8 @@ coloured top light, use `RobotRGBColorActuator`. The dimensions come from the Th
 
 The body is a disc, a little rounder than the real robot. The buttons, microphone, accelerometer
 and infrared messages between robots are not modelled, and the real robot has no counterpart of
-sensors such as `LightTypeSensor` or `NestSensor`. See `examples/thymio.conf`.
+sensors such as `LightTypeSensor` or `NestSensor`. See `examples/thymio.conf`, and
+[Real robots](../real-robots.md) to run a trained controller on the real robot.
 
 ## EPuck2Robot
 
@@ -99,12 +100,13 @@ needs a 2D environment.
 | `radius` | 0.035 | Body radius in metres |
 | `distancewheels` | 0.053 | Distance between the wheels |
 
-[`TwoWheelActuator`](actuators.md#twowheelactuator) drives it at up to 0.154 m/s by default. Its own
-sensors are [`EPuckProximitySensor` and `EPuckDistanceSensor`](sensors.md#e-puck2-sensors). For the
+[`TwoWheelActuator`](actuators.md#twowheelactuator) drives it at up to 0.154 m/s by default. The
+real robot's standard program stops at 0.142 m/s, so use `maxspeed=0.14` for controllers that will run on it. Its own
+sensors are [`EPuckProximitySensor`, `EPuckDistanceSensor` and `EPuckLightSensor`](sensors.md#e-puck2-sensors). For the
 coloured lights, use `RobotRGBColorActuator`. Size, speed and sensor ranges are GCtronic's; the
 places of the infrared sensors come from the [Enki](https://github.com/enki-community/enki)
 simulator. The camera, microphones, accelerometer and ground sensor extension are not modelled.
-See `examples/epuck2.conf`.
+See `examples/epuck2.conf`, and [Real robots](../real-robots.md) to run a trained controller on the real robot.
 
 ## KilobotRobot
 
