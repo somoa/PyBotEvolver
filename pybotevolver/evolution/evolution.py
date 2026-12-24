@@ -15,10 +15,13 @@ from .population import Population, create_population
 from .storage import DiskStorage, resolve_population_path
 
 
-def genome_length(config: Config) -> int:
+def _controller(config: Config):
     from ..sim.simulator import Simulator
-    sim = Simulator(config, [config.random_seed], steps=1)
-    return sim.genome_length
+    return Simulator(config, [config.random_seed], steps=1).controller
+
+
+def genome_length(config: Config) -> int:
+    return _controller(config).genome_length
 
 
 class Evolution:
@@ -42,7 +45,8 @@ class GenerationalEvolution(Evolution):
     def __init__(self, config, executor=None, args=None, quiet=False):
         super().__init__(config, executor, args, quiet)
         pop_args = config.get("--population") or Args("classname=MuLambdaPopulation")
-        self.genome_length = genome_length(config)
+        controller = _controller(config)
+        self.genome_length = controller.genome_length
         pop_args.set("genomelength", self.genome_length)
         self.resumed = False
         if "load" in pop_args:
@@ -52,6 +56,7 @@ class GenerationalEvolution(Evolution):
         else:
             self.population = create_population(pop_args, self.genome_length)
             self.population.generation_seed = config.random_seed
+        self.population.prepare(controller)
         self.uses_behaviour = behaviour_args(config) is not None
         if self.uses_behaviour:
             self.population.behaviour_names = behaviour_names(config)

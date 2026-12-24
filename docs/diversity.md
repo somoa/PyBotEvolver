@@ -14,7 +14,7 @@ pybotevolver view runs/detour --cell "4;9"          # watch the solution in one 
 ```
 
 The Colab notebook [`diversity_colab.ipynb`](https://colab.research.google.com/github/somoa/PyBotEvolver/blob/main/notebooks/diversity_colab.ipynb)
-goes through all of this. In the [web app](web.md), choose the algorithm under *Which networks to copy*.
+goes through all of this. In the [web app](web.md), choose the algorithm under *Algorithm*.
 
 ## Describing behaviour
 

@@ -29,6 +29,11 @@ def extra(setting):
     return dict(setting, more=True)
 
 
+def only(setting, **when):
+    """Shown on the page only while other settings have one of these values: ``selection=("best", "neat")``."""
+    return dict(setting, when={k: list(v) for k, v in when.items()})
+
+
 def switch(key, label, default, help=""):
     return dict(key=key, label=label, type="switch", default=default, help=help)
 
@@ -311,6 +316,8 @@ SHARED = [
                                                           "Change it and train again to see how much luck matters.")),
 ]
 
+FIXED_SHAPE = ("best", "tournament", "cma", "novelty", "map")      # all but NEAT
+MUTATING = ("best", "tournament", "neat", "novelty", "map")         # all but CMA-ES
 METHODS: List[Dict[str, Any]] = [
     dict(id="evolution", name="Evolution",
          about="Starts from a population of random neural networks. Each one drives the swarm for a few trials. "
@@ -320,19 +327,27 @@ METHODS: List[Dict[str, Any]] = [
              number("generations", "Generations", 30, 5, 200, 5, help="How many times selection and mutation repeat."),
              number("samples", "Trials per network", 4, 1, 10,
                     help="Each network is scored on this many random layouts. With only one, lucky networks win."),
-             number("mutation", "Mutation rate", 0.1, 0.01, 0.5, 0.01,
-                    help="Chance that each connection weight changes when a network is copied."),
-             choice("selection", "Which networks to copy", "best",
-                    [("best", "The best 5"), ("tournament", "Winners of tournaments, mixed in pairs"),
-                     ("novelty", "Good or unusual ones (novelty search)"),
-                     ("map", "The best of every behaviour (MAP-Elites)")],
-                    help="Copying only the best can get stuck on the first idea that works. Novelty search also copies "
-                         "networks that behave unlike the others. MAP-Elites keeps the best network for each way of "
-                         "behaving, so you get many different solutions. Compare their behaviour maps."),
-             choice("network", "Network", "ctrnn", [("ctrnn", "Recurrent (has memory)"), ("mlp", "Feed-forward"),
-                                                    ("perceptron", "No hidden layer")],
-                    help="A recurrent network remembers what it sensed a moment ago. The others only react."),
-             extra(number("hidden", "Hidden neurons", 5, 1, 20, help="Not used when there is no hidden layer.")),
+             dict(choice("selection", "Algorithm", "best",
+                         [("best", "Copy the best 5"), ("tournament", "Copy winners of tournaments, mixed in pairs"),
+                          ("cma", "Learn how to mutate (CMA-ES)"), ("neat", "Grow the network too (NEAT)"),
+                          ("novelty", "Copy good or unusual ones (novelty search)"),
+                          ("map", "Copy the best of every behaviour (MAP-Elites)")],
+                         help="CMA-ES copies nobody: it moves a cloud of networks towards the best ones, and learns which "
+                              "weights to change together and how much. It prefers small populations and many generations. "
+                              "NEAT starts with no hidden neurons and adds neurons and connections. Novelty search also "
+                              "copies networks that behave unlike the others. MAP-Elites keeps the best network for each "
+                              "way of behaving, so you get many different solutions."),
+                  suits=dict(cma=dict(population=20, generations=90))),   # the page sets these when it is chosen
+             only(number("mutation", "Mutation rate", 0.1, 0.01, 0.5, 0.01,
+                         help="Chance that each connection weight changes when a network is copied."), selection=MUTATING),
+             only(choice("growth", "Growth", 1, [(0.5, "Slow"), (1, "Medium"), (2, "Fast")],
+                         help="How often a copy gets a new neuron or a new connection. The drawing of the network shows the "
+                              "result."), selection=("neat",)),
+             only(choice("network", "Network", "ctrnn", [("ctrnn", "Recurrent (has memory)"), ("mlp", "Feed-forward"),
+                                                         ("perceptron", "No hidden layer")],
+                         help="A recurrent network remembers what it sensed a moment ago. The others only react."),
+                  selection=FIXED_SHAPE),
+             only(extra(number("hidden", "Hidden neurons", 5, 1, 20)), selection=FIXED_SHAPE, network=("ctrnn", "mlp")),
          ]),
     dict(id="rl", name="Deep RL",
          about="One neural network tries slightly random actions and gets a reward after every step. "
@@ -426,7 +441,7 @@ def clean_setup(data: Any) -> Dict[str, Any]:
 
 
 def default_name(setup: Dict[str, Any]) -> str:
-    names = dict(novelty="Novelty search", map="MAP-Elites")
+    names = dict(novelty="Novelty search", map="MAP-Elites", cma="CMA-ES", neat="NEAT")
     parts = [task(setup["task"])["name"], names.get(setup["training"].get("selection")) or method(setup["method"])["name"]]
     if setup["robot"] != BASIC["id"]:
         parts.insert(1, robot(setup["robot"])["name"])
@@ -435,7 +450,8 @@ def default_name(setup: Dict[str, Any]) -> str:
 
 # ------------------------------------------------------------------------------- experiment
 POPULATIONS = {"best": "MuLambdaPopulation", "tournament": "SimpleGAPopulation",
-               "novelty": "NoveltySearchPopulation", "map": "MapElitesPopulation"}
+               "novelty": "NoveltySearchPopulation", "map": "MapElitesPopulation",
+               "cma": "CMAESPopulation", "neat": "NEATPopulation"}
 NETWORKS = {"ctrnn": "CTRNNMultilayer", "mlp": "MultilayerPerceptron", "perceptron": "Perceptron"}
 
 
@@ -462,7 +478,8 @@ def build_config(setup: Dict[str, Any], output: str = "", workers: int = 1) -> C
         actuators.append(f"PreyPickerActuator_2=(classname=PreyPickerActuator, id=2, stoprobot=0, maxpickdistance={reach})")
     evolving = setup["method"] == "evolution"
     if evolving:
-        net = f"classname={NETWORKS[m['network']]}, hiddennodes={m['hidden']}"
+        growing = m["selection"] == "neat"
+        net = "classname=GraphNetwork, hiddennodes=10" if growing else f"classname={NETWORKS[m['network']]}, hiddennodes={m['hidden']}"
         policy = f"policy=(classname=NetworkPolicy, network=({net}))"
     else:
         score = f"classname={reward}" if reward else evaluation
@@ -487,8 +504,11 @@ def build_config(setup: Dict[str, Any], output: str = "", workers: int = 1) -> C
     if evolving:
         kind = POPULATIONS[m["selection"]]
         lines.append(f"--behaviour classname=SwarmBehaviour, features={';'.join(x['feature'] for x in t['traits'])}")
+        own = "" if m["selection"] == "cma" else f", mutationrate={m['mutation']}"
+        if growing:
+            own += f", addneuron={0.1 * m['growth']:g}, addconnection={0.2 * m['growth']:g}"
         lines += [f"--population classname={kind}, size={m['population']}, generations={m['generations']}, "
-                  f"samples={m['samples']}, mutationrate={m['mutation']}",
+                  f"samples={m['samples']}{own}",
                   "--evolution classname=GenerationalEvolution",
                   f"--executor classname=ParallelTaskExecutor, workers={workers}"]
     else:

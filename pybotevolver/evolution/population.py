@@ -48,6 +48,9 @@ class Population:
         if "enablefitnessthreshold" in args:
             self.threshold = (args.float("fitnessthreshold"), args.int("numberofgenerationsabovefitnessthresholdrequired"))
 
+    def prepare(self, controller) -> None:
+        """Called once before evolving, for algorithms that need to know what the genes are."""
+
     # ------------------------------------------------------------------ schedule
     def samples_per_chromosome(self) -> int:
         if self.inc_samples is None:

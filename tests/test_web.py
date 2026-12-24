@@ -252,7 +252,7 @@ def test_train_watch_and_test(client, method, controllers, robot):
     assert conf["--robots"].int("numberofrobots") == 4
 
 
-@pytest.mark.parametrize("selection", ["best", "tournament", "novelty", "map"])
+@pytest.mark.parametrize("selection", ["best", "tournament", "cma", "neat", "novelty", "map"])
 def test_every_selection_gives_a_behaviour_map(client, selection):
     rid = client.train(dict(task="light", world=dict(duration=10, robots=2), training=dict(TINY["evolution"], selection=selection)))
     run = client.wait(rid, "done", "failed")
@@ -269,6 +269,31 @@ def test_every_selection_gives_a_behaviour_map(client, selection):
     assert client.status(f"/api/runs/{rid}/replay?checkpoint={k}&cell={empty}") == 404
     assert client.status(f"/api/runs/{rid}/replay?checkpoint={k}&cell=x") == 400
     assert client.status(f"/api/runs/{rid}/map?checkpoint=999") == 404
+    assert client.status(f"/api/runs/{rid}/network?{at}") == (200 if selection == "neat" else 404)
+
+
+@pytest.mark.parametrize("task,robot,controllers", [("forage", "basic", 2), ("light", "kilobot", 1), ("hover", "crazyflie", 1)])
+def test_networks_grown_by_neat_can_be_drawn(client, task, robot, controllers):
+    training = dict(population=20, generations=5, samples=1, selection="neat", growth=2)
+    rid = client.train(dict(task=task, robot=robot, world=dict(duration=40 if robot == "kilobot" else 10), training=training,
+                            shared=dict(controllers=controllers)))
+    assert client.wait(rid, "done", "failed")["state"] == "done"
+    nets = client(f"/api/runs/{rid}/network?checkpoint=4")["networks"]
+    assert len(nets) == controllers
+    for n in nets:
+        assert n["links"] and all(max(a, b) < len(n["neurons"]) for a, b, _, _ in n["links"])
+        assert all(0 <= x <= 1 and 0 <= y <= 1 for _, _, x, y in n["neurons"])
+        assert sum(k == "hidden" for k, *_ in n["neurons"]) == n["hidden"]
+
+
+def test_settings_that_depend_on_others():
+    params = {p["key"]: p for p in tasks.method("evolution")["params"]}
+    for p in params.values():
+        for key, values in p.get("when", {}).items():
+            assert set(values) <= {o["value"] for o in params[key]["options"]}
+    assert set(tasks.POPULATIONS) == {o["value"] for o in params["selection"]["options"]}
+    conf = tasks.build_config(tasks.clean_setup(dict(task="light", training=dict(selection="neat", growth=2, network="mlp"))))
+    assert "GraphNetwork" in conf.to_conf() and conf["--population"].float("addneuron") == pytest.approx(0.2)
 
 
 def test_queue_stop_and_ownership(client, server):

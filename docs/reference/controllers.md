@@ -34,10 +34,11 @@ standard deviation 2) and kept between −10 and 10.
 | `CTRNNMultilayer` | (I+1)·H + H² + H + (H+1)·O | Continuous-time recurrent network: hidden neurons have memory, a time constant each and connections to each other. The default and the best choice for most tasks. |
 | `MultilayerPerceptron` | (I+1)·H + (H+1)·O | Feed-forward network with one hidden layer, no memory. Aliases `MLP`, `MulitlayerPerceptron`. |
 | `Perceptron` | (I+1)·O | Inputs straight to outputs |
+| `GraphNetwork` | (H+O)·(1+I+H+O) | Any connections among up to H hidden neurons, inputs and outputs. A weight of exactly 0 is no connection. Made for [NEAT](../cmaes-neat.md#neat), which decides which ones exist. For other algorithms it is a fully connected recurrent network. |
 
 | Key | Default | Applies to | Meaning |
 |---|---|---|---|
-| `hiddennodes` | 5 | CTRNN, MLP | Hidden neurons |
+| `hiddennodes` | 5 (10 for GraphNetwork) | CTRNN, MLP, GraphNetwork | Hidden neurons. In a GraphNetwork, the most it can have. |
 | `resetoutputs` | 0 | CTRNN | JBotEvolver's CTRNN adds the previous output activation to the new one, a known quirk that PyBotEvolver keeps for compatibility. `resetoutputs=1` turns it off. |
 | `javamath` | 0 | all | Approximate exponential, as in JBotEvolver |
 
