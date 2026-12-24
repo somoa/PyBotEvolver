@@ -16,6 +16,9 @@ nav:
       - Swarm tasks: swarm-tasks.md
       - 3D worlds: 3d.md
       - Deep reinforcement learning: rl.md
+      - CMA-ES and NEAT: cmaes-neat.md
+      - Novelty search and MAP-Elites: diversity.md
+      - Real robots: real-robots.md
       - Python API: python-api.md
       - Coming from JBotEvolver: jbotevolver.md
       - Extending the simulator: extending.md

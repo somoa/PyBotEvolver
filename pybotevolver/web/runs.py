@@ -39,6 +39,8 @@ class Run:
         with open(os.path.join(folder, "setup.json")) as f:
             self.setup: Dict[str, Any] = json.load(f)
         self.setup.setdefault("robot", "basic")  # runs from before there was a choice
+        if self.setup["method"] == "evolution":
+            self.setup["training"].setdefault("growth", 1)
 
     @property
     def id(self) -> str:

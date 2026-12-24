@@ -580,3 +580,26 @@ def _mlp_step_py(x, w_ih, b_h, w_ho, b_o, out, java_math):
 
 
 mlp_step = _maybe_jit(_mlp_step_py)
+
+
+def _graph_step_py(v, weights, sources, counts, first, H):
+    E, N, S = v.shape
+    C = S - first - H
+    out = np.empty(C)
+    for e in range(E):
+        for n in range(N):
+            for r in range(H):
+                acc = 0.0
+                for k in range(counts[e, r]):
+                    acc += weights[e, r, k] * v[e, n, sources[e, r, k]]
+                v[e, n, first + r] = 1.0 / (1.0 + math.exp(-acc))
+            for c in range(C):
+                acc = 0.0
+                for k in range(counts[e, H + c]):
+                    acc += weights[e, H + c, k] * v[e, n, sources[e, H + c, k]]
+                out[c] = 1.0 / (1.0 + math.exp(-acc))
+            for c in range(C):                   # together, so that outputs see each other's previous value
+                v[e, n, first + H + c] = out[c]
+
+
+graph_step = _maybe_jit(_graph_step_py)

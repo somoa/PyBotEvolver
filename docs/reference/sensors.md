@@ -100,7 +100,8 @@ The seven infrared sensors around a Thymio II, in the order of the real robot's
 `prox.horizontal`: front left, front middle-left, front middle, front middle-right, front right,
 back left, back right. Each sees walls, other robots and prey that nobody carries, and gives
 `(range − distance) / range` for the closest one, measured from the sensor. The real robot reports
-raw infrared intensities, which are not linear in the distance.
+raw infrared intensities, which are not linear in the distance; [exported programs](../real-robots.md)
+convert them.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -117,7 +118,7 @@ elsewhere, as if the nest were painted on the floor.
 
 ## e-puck2 sensors
 
-Made for [`EPuck2Robot`](robots.md#epuck2robot). 2D only. They work like `ThymioProximitySensor`,
+Made for [`EPuck2Robot`](robots.md#epuck2robot). 2D only. The first two work like `ThymioProximitySensor`,
 with the same keys: rays that see walls, other robots and free prey, and give
 `(range − distance) / range`.
 
@@ -125,6 +126,17 @@ with the same keys: rays that see walls, other robots and free prey, and give
 |---|---|---|---|---|
 | `EPuckProximitySensor` | 8 | 0.06 | 30 | The infrared sensors, in the order of the real robot's `prox0` to `prox7`: clockwise from the front right (−18°, −45°, −90°, −142°) round the back to the front left (142°, 90°, 45°, 18°) |
 | `EPuckDistanceSensor` | 1 | 2.0 | 25 | The long-range distance sensor at the front |
+
+### EPuckLightSensor
+
+Which side the light comes from (alias `EPuck2LightSensor`). The real robot's eight infrared sensors also
+measure the light that falls on them, and this sensor compares them. Values: 8, in the order of
+`EPuckProximitySensor`: 1 for the sensor that gets the most light, 0 for the one that gets the least, and
+all 0 when no light is in range. It tells the direction of the light, not how far it is.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `range` | 2.0 | How far away a light can be seen, in metres |
 
 ## Kilobot sensors
 

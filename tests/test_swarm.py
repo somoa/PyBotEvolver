@@ -1,5 +1,4 @@
 """Swarm tasks: flocking, dispersion, collective transport and predator-prey."""
-import glob
 import json
 import os
 
@@ -235,8 +234,8 @@ def test_equal_seeds_give_equal_layouts(name, example):
 
 def notebook_experiments():
     root = os.path.join(os.path.dirname(__file__), "..", "notebooks")
-    for path in sorted(glob.glob(os.path.join(root, "*_colab.ipynb"))):
-        with open(path) as f:
+    for name in EXAMPLES:
+        with open(os.path.join(root, f"{name}_colab.ipynb")) as f:
             for cell in json.load(f)["cells"]:
                 first, _, rest = "".join(cell["source"]).partition("\n")
                 if cell["cell_type"] == "code" and first.startswith("%%writefile") and first.endswith(".conf"):

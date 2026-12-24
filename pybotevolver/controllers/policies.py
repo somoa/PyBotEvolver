@@ -154,6 +154,10 @@ class Policy:
         """obs (worlds, robots, inputs) -> outputs (worlds, robots, outputs) in [0, 1]."""
         raise NotImplementedError
 
+    def spec(self) -> dict:
+        """The policy as plain numbers, for ``pybotevolver export``."""
+        raise NotImplementedError(f"{type(self).__name__} policies cannot be exported yet")
+
 
 @register("policy")
 class ConstantPolicy(Policy):
@@ -223,10 +227,28 @@ class NetworkPolicy(Policy):
     def act(self, obs):
         return self.network.propagate(np.ascontiguousarray(obs, dtype=float))
 
+    def spec(self):
+        return self.network.spec()
+
 
 def _to_unit(actions: np.ndarray) -> np.ndarray:
     """Reinforcement learning actions in [-1, 1] -> network outputs in [0, 1]."""
     return np.clip((np.asarray(actions, dtype=float) + 1.0) * 0.5, 0.0, 1.0)
+
+
+def _torch_layers(*modules) -> list:
+    """The layers of a chain of ``Linear`` and activation modules, as plain numbers."""
+    from torch import nn
+    names = {nn.Tanh: "tanh", nn.ReLU: "relu", nn.ELU: "elu", nn.Sigmoid: "sigmoid"}
+    layers = []
+    for m in (x for module in modules for x in (module if isinstance(module, nn.Sequential) else [module])):
+        if isinstance(m, nn.Linear):
+            layers.append(dict(w=m.weight.tolist(), b=m.bias.tolist(), activation="linear"))
+        elif type(m) in names and layers and layers[-1]["activation"] == "linear":
+            layers[-1]["activation"] = names[type(m)]
+        else:
+            raise NotImplementedError(f"Policies with {type(m).__name__} layers cannot be exported yet")
+    return layers
 
 
 SB3_ALGORITHMS = ("PPO", "A2C", "SAC", "TD3", "DDPG")
@@ -290,6 +312,14 @@ class SB3Policy(Policy):
         self._start = np.zeros(E * N, dtype=bool)
         return _to_unit(a).reshape(E, N, -1)
 
+    def spec(self):
+        from stable_baselines3.common.policies import ActorCriticPolicy
+        from stable_baselines3.common.torch_layers import FlattenExtractor
+        p = self.model.policy
+        if type(p) is not ActorCriticPolicy or not isinstance(p.features_extractor, FlattenExtractor) or p.squash_output:
+            raise NotImplementedError("Only PPO and A2C models with an MlpPolicy can be exported")
+        return dict(kind="layers", layers=_torch_layers(p.mlp_extractor.policy_net, p.action_net), signed=True)
+
 
 @register("policy")
 class TorchPolicy(Policy):
@@ -327,6 +357,15 @@ class TorchPolicy(Policy):
             else:
                 a = self.module(x)
         return _to_unit(a.cpu().numpy()).reshape(E, N, -1)
+
+    def spec(self):
+        m = self.module
+        if not hasattr(m, "actor"):
+            return dict(kind="layers", layers=_torch_layers(m), signed=True)
+        out = dict(kind="layers", layers=_torch_layers(m.actor), signed=True)
+        if m.normalize:
+            out.update(mean=m.obs_mean.tolist(), scale=(1 / (m.obs_var + 1e-8).sqrt()).tolist(), clip=10.0)
+        return out
 
 
 def create_policy(args: Optional[Args], n_inputs: int, n_outputs: int, n_worlds: int, n_robots: int,

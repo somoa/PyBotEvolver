@@ -102,6 +102,9 @@ least `mindistance` from it, with a random heading. Use with `LightTypeSensor` a
 | `lightradius` | 0.1 | Light radius |
 | `mindistance` | 1.5 | Smallest distance from a robot's start to the light |
 | `margin` | 0.3 | Keeps the light and the robots this far from the edges |
+| `lightposition`, `startposition` | random | Fixed places instead, such as `lightposition=(0,1.5)`. Use them with `walls`, which random places ignore. |
+| `startspread` | 0 | With `startposition`, robots start at random within this distance of it |
+| `startorientation` | random | Fixed heading at the start, in degrees |
 
 ### CollectiveTransportEnvironment
 
