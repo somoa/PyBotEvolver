@@ -51,8 +51,9 @@ const slots = new Map();                // run id -> colour, fixed while the run
 let open = null;                        // id of the run being watched, or null for untrained robots
 let moment = null, follow = true;       // checkpoint being watched; follow = jump to new ones
 let cell = null;                        // [column, row] of the behaviour map being watched, or null for the best
-let seed = 1, crowd = null, axis = 'x', wanted = 0;
+let seed = 1, crowd = null, stopped = 0, blind = 0, axis = 'x', wanted = 0;
 const tests = [];
+const failing = () => (stopped ? `&stopped=${stopped}` : '') + (blind ? `&blind=${blind}` : '');
 
 const arena = new Arena($('arena'));
 const chart = new Chart($('curve'));
@@ -174,7 +175,7 @@ async function load(keepTime = false) {     // fetch and show what should be on 
   let data;
   try {
     data = open
-      ? await api(`runs/${open}/replay?checkpoint=${moment}&seed=${seed}${crowd ? `&robots=${crowd}` : ''}${cell ? `&cell=${cell}` : ''}`)
+      ? await api(`runs/${open}/replay?checkpoint=${moment}&seed=${seed}${crowd ? `&robots=${crowd}` : ''}${cell ? `&cell=${cell}` : ''}${failing()}`)
       : await api('preview', 'POST', { setup, seed });
   } catch (e) { if (ticket === wanted) throw e; return; }
   if (ticket !== wanted) return;            // something newer was asked for meanwhile
@@ -183,6 +184,7 @@ async function load(keepTime = false) {     // fetch and show what should be on 
   arena.show(data, keepTime);
   $('time').max = data.seconds;
   $('crowd').value = data.robots;
+  showFailures();
   drawWho();
   describeStage();
 }
@@ -190,7 +192,8 @@ async function load(keepTime = false) {     // fetch and show what should be on 
 function describeStage() {
   const run = open && details.get(open);
   $('moment-bar').hidden = !run || !run.rows.length;
-  $('crowd-label').hidden = !run;
+  $('crowd-label').hidden = $('failures').hidden = !run;
+  showFailures();
   $('test').disabled = !run || moment === null;
   if (!run) {
     $('watching').textContent = 'Untrained robots';
@@ -225,8 +228,21 @@ $('layout').onclick = guard(() => { seed = 1 + Math.floor(Math.random() * 1e6); 
 $('crowd').onchange = guard(e => {
   const n = Math.min(40, Math.max(1, Math.round(+e.target.value) || 1));
   e.target.value = n; crowd = n;
+  stopped = Math.min(stopped, n); blind = Math.min(blind, n);
   return load();
 });
+function showFailures() {
+  $('stopped').value = stopped; $('blind').value = blind;
+  $('failures-key').hidden = !open || !(stopped || blind);
+}
+const failField = set => guard(e => {
+  const robots = crowd || details.get(open).setup.world.robots;
+  set(Math.min(robots, Math.max(0, Math.round(+e.target.value) || 0)));
+  showFailures();
+  return load(true);
+});
+$('stopped').onchange = failField(n => { stopped = n; });
+$('blind').onchange = failField(n => { blind = n; });
 let slide;
 $('moment').oninput = e => watch(details.get(open).rows[+e.target.value].k, false);
 $('latest').onclick = () => watch(details.get(open).rows.at(-1).k, true);
@@ -412,7 +428,7 @@ async function openRun(id) {
     if (slots.size >= 3) slots.delete([...slots.keys()].at(-1));
     if (!slots.has(id)) slots.set(id, freeSlot());
   }
-  open = id; crowd = null; cell = null; follow = true; moment = r.last ? r.last.k : null;
+  open = id; crowd = null; stopped = blind = 0; cell = null; follow = true; moment = r.last ? r.last.k : null;
   history.replaceState(null, '', '#run=' + id);
   memory[worldKey()] = setup.world; memory['training-' + setup.method] = setup.training;
   Object.assign(setup, structuredClone(r.setup));       // so that "change one thing and train again" is easy
@@ -420,7 +436,7 @@ async function openRun(id) {
   await load();
 }
 function leaveRun() {
-  open = null; moment = null; crowd = null; cell = null; slots.clear();
+  open = null; moment = null; crowd = null; stopped = blind = 0; cell = null; slots.clear();
   history.replaceState(null, '', location.pathname);
   drawRuns(); drawChart(); drawMap(); drawNet(); describeStage();
 }
@@ -530,20 +546,21 @@ $('map-best').onclick = () => watch(moment, moment === details.get(open).rows.at
 
 // ---------------------------------------------------------------- test
 $('test').onclick = guard(async () => {
-  const run = details.get(open), row = run.rows.find(r => r.k === moment), robots = crowd || run.setup.world.robots, k = moment, square = cell;
+  const run = details.get(open), row = run.rows.find(r => r.k === moment), robots = crowd || run.setup.world.robots, k = moment, square = cell, failures = failing(), dead = stopped, dark = blind;
   $('test').disabled = true; $('test').textContent = 'Testing';
   try {
-    const r = await api(`runs/${run.id}/test?checkpoint=${k}&robots=${robots}${square ? `&cell=${square}` : ''}`);
-    const old = tests.findIndex(t => t.id === run.id && t.k === k && t.robots === robots && String(t.cell) === String(square));
+    const r = await api(`runs/${run.id}/test?checkpoint=${k}&robots=${robots}${square ? `&cell=${square}` : ''}${failures}`);
+    const old = tests.findIndex(t => t.id === run.id && t.k === k && t.robots === robots && t.dead === dead && t.dark === dark && String(t.cell) === String(square));
     if (old >= 0) tests.splice(old, 1);
-    tests.unshift({ id: run.id, k, cell: square, task: run.task, robots, name: runName(run), when: momentName(run, row) + (square ? `, ${cellName(run.task, square)}` : ''), ...r });
+    tests.unshift({ id: run.id, k, cell: square, task: run.task, robots, dead, dark, name: runName(run), when: momentName(run, row) + (square ? `, ${cellName(run.task, square)}` : ''), ...r });
     drawTests();
   } finally { $('test').textContent = 'Test this controller'; describeStage(); }
 });
+const broke = t => (t.dead || t.dark ? '; halfway, ' + [t.dead && `${t.dead} stop${t.dead > 1 ? '' : 's'}`, t.dark && `${t.dark} go${t.dark > 1 ? '' : 'es'} blind`].filter(Boolean).join(' and ') : '');
 function drawTests() {
   $('tests').replaceChildren(tests.length ? h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, 'Controller'), h('th', { class: 'num' }, 'Robots'), h('th', { class: 'num' }, 'Average'), h('th', { class: 'num' }, 'Range'))),
-    h('tbody', {}, ...tests.slice(0, 12).map(t => h('tr', {}, h('td', {}, t.name, h('br'), h('span', { class: 'soft' }, `after ${t.when}`)), h('td', { class: 'num' }, t.robots),
+    h('tbody', {}, ...tests.slice(0, 12).map(t => h('tr', {}, h('td', {}, t.name, h('br'), h('span', { class: 'soft' }, `after ${t.when}${broke(t)}`)), h('td', { class: 'num' }, t.robots),
       h('td', { class: 'num' }, h('b', {}, format(t.mean, t.task))), h('td', { class: 'num' }, `${format(t.low, t.task)} to ${format(t.high, t.task)}`))))) : '');
 }
 

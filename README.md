@@ -17,6 +17,7 @@ Four more are about swarms: [flocking](notebooks/flocking_colab.ipynb),
 [dispersion](notebooks/dispersion_colab.ipynb),
 [collective transport](notebooks/collective_transport_colab.ipynb) and
 [predator-prey](notebooks/predator_prey_colab.ipynb).
+One more [breaks robots](notebooks/failures_colab.ipynb) halfway through a task to see how the rest cope.
 
 **Or run the web app:** `pybotevolver web` opens the Swarm Lab, a page where you choose a swarm
 task, train it with evolution or deep reinforcement learning, and watch the robots learn. No
@@ -43,6 +44,7 @@ pybotevolver evolve examples/forage.conf --output runs/forage
 pybotevolver view runs/forage                 # replay the best controller so far
 pybotevolver view runs/forage --save forage.gif
 pybotevolver posteval runs/forage --samples 100
+pybotevolver failures runs/forage             # how well the swarm copes when robots break down
 pybotevolver map runs/detour                  # different solutions of a MAP-Elites run
 pybotevolver network runs/neat                # draw a network evolved with NEAT
 pybotevolver info examples/forage.conf        # sensors, actuators, genome length
@@ -140,6 +142,12 @@ pybotevolver train-rl examples/heterogeneous_rl.conf   # two groups learning at 
 | `pybotevolver.rl.RobotParallelEnv` | PettingZoo `ParallelEnv`, one agent per robot |
 | `pybotevolver.rl.MultiGroupPPO` | Trains several groups of robots at the same time |
 | `pybotevolver.rl.train_rl` | Trains from the `--rl` section of an experiment (also `pybotevolver train-rl`) |
+
+## Robot failures
+
+`--failures robots=2, sensors=1` makes two robots stop and another one lose its sensors in the middle of every
+trial, and `pybotevolver failures` measures how much of its score a trained swarm keeps as more of them
+fail. See [`docs/failures.md`](docs/failures.md).
 
 ## Comparing methods
 

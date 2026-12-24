@@ -75,6 +75,9 @@ export class Arena {
     return { sensors: split(d.sensors, s => s.n, d.values), actions: split(d.actions, a => a.labels.length, d.acts) };
   }
 
+  // whether robot n has stopped, or lost its sensors, by now
+  failed(n) { const by = list => list?.[n] != null && this.t >= list[n]; return { stopped: by(this.data.stops), blind: by(this.data.blinds) }; }
+
   score() { const [i, u] = this.at(); return lerp(this.data.score[i], this.data.score[i + 1], u); }
 
   pick(e) {
@@ -164,10 +167,13 @@ export class Arena {
     for (const p of food) { disc(p.x, up(p), bite); g.fill(); }
     robots.forEach((p, n) => {
       const y = up(p), k = now * d.robots + n, dx = Math.cos(p.o) * r, dy = side ? 0 : Math.sin(p.o) * r;
-      disc(p.x, y, r); g.fillStyle = colour(n); g.fill();
+      const { stopped, blind } = this.failed(n);
+      disc(p.x, y, r); g.fillStyle = stopped ? c.soft : blind ? c.floor : colour(n); g.fill();
+      if (blind && !stopped) { disc(p.x, y, r - 1.5 * px); g.lineWidth = 3 * px; g.strokeStyle = colour(n); g.stroke(); disc(p.x, y, r); }
       g.lineWidth = (n === this.selected ? 2.5 : 1) * px; g.strokeStyle = n === this.selected ? c.ink : c.floor; g.stroke();
       g.beginPath(); g.moveTo(p.x + dx * 0.2, y + dy * 0.2); g.lineTo(p.x + dx * 1.5, y + dy * 1.5);
       g.lineWidth = 2 * px; g.strokeStyle = c.ink; g.stroke();
+      if (stopped) { const q = r * 1.25; g.beginPath(); g.moveTo(p.x - q, y - q); g.lineTo(p.x + q, y + q); g.moveTo(p.x - q, y + q); g.lineTo(p.x + q, y - q); g.lineWidth = 2.5 * px; g.strokeStyle = c.ink; g.stroke(); }
       if (d.hits[k]) { disc(p.x, y, r * 1.5); g.lineWidth = 1.5 * px; g.strokeStyle = c.ink; g.setLineDash([3 * px, 3 * px]); g.stroke(); g.setLineDash([]); }
       if (d.carry[k]) { disc(p.x, y, Math.min(bite, r * 0.65)); g.fillStyle = c.food; g.fill(); g.lineWidth = 1.5 * px; g.strokeStyle = c.floor; g.stroke(); }
     });

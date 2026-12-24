@@ -8,8 +8,9 @@
     GET    /api/runs/ID?since=N       state and progress rows from N on
     POST   /api/runs/ID/stop
     DELETE /api/runs/ID
-    GET    /api/runs/ID/replay?checkpoint=K&seed=S&robots=N&cell=C,R
-    GET    /api/runs/ID/test?checkpoint=K&robots=N&cell=C,R
+    GET    /api/runs/ID/replay?checkpoint=K&seed=S&robots=N&cell=C,R&stopped=A&blind=B
+    GET    /api/runs/ID/test?checkpoint=K&robots=N&cell=C,R&stopped=A&blind=B
+                                      A robots break down and B lose their sensors halfway
     GET    /api/runs/ID/map?checkpoint=K   behaviour map of an evolution
     GET    /api/runs/ID/network?checkpoint=K&cell=C,R   neurons and connections grown by NEAT
     GET    /api/runs/ID/experiment    the run as an experiment file
@@ -134,21 +135,21 @@ class App:
         except (LookupError, FileNotFoundError) as e:
             raise RunError(str(e), 404)
 
-    def replay(self, rid, checkpoint, seed, robots, cell=None):
+    def replay(self, rid, checkpoint, seed, robots, cell=None, stopped=0, blind=0):
         self.runs.training(rid)
 
         def make():
             setup, (cfg, genome) = self._controller(rid, checkpoint, cell)
-            return replay.record(cfg, genome, seed, setup, robots)
-        return self.cache.get(("replay", rid, checkpoint, seed, robots, cell), make)
+            return replay.record(cfg, genome, seed, setup, robots, stopped, blind)
+        return self.cache.get(("replay", rid, checkpoint, seed, robots, cell, stopped, blind), make)
 
-    def test(self, rid, checkpoint, robots, cell=None):
+    def test(self, rid, checkpoint, robots, cell=None, stopped=0, blind=0):
         self.runs.training(rid)
 
         def make():
             _, (cfg, genome) = self._controller(rid, checkpoint, cell)
-            return replay.test(cfg, genome, robots)
-        return self.cache.get(("test", rid, checkpoint, robots, cell), make)
+            return replay.test(cfg, genome, robots, stopped, blind)
+        return self.cache.get(("test", rid, checkpoint, robots, cell, stopped, blind), make)
 
     def network(self, rid, checkpoint, cell=None):
         setup, (cfg, genome) = self._controller(rid, checkpoint, cell)
@@ -296,6 +297,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(app.files(rid), "application/zip",
                                       extra=[("Content-Disposition", f'attachment; filename="comparison-{rid}.zip"')])
                 robots = integer("robots", None, 1, 40)
+                failing = dict(stopped=integer("stopped", 0, 0, 40), blind=integer("blind", 0, 0, 40))
                 cell = query.get("cell", [None])[0]
                 if cell is not None:
                     if not re.fullmatch(r"\d{1,3},\d{1,3}", cell):
@@ -307,9 +309,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(app.network(rid, integer("checkpoint", 0, 0, 10 ** 6), cell))
                 if what == "replay":
                     return self._json(app.replay(rid, integer("checkpoint", 0, 0, 10 ** 6),
-                                                 integer("seed", 1, 0, MAX_SEED), robots, cell))
+                                                 integer("seed", 1, 0, MAX_SEED), robots, cell, **failing))
                 if what == "test":
-                    return self._json(app.test(rid, integer("checkpoint", 0, 0, 10 ** 6), robots, cell))
+                    return self._json(app.test(rid, integer("checkpoint", 0, 0, 10 ** 6), robots, cell, **failing))
                 if what == "experiment":
                     return self._send(app.experiment(rid).encode(), "text/plain; charset=utf-8",
                                       extra=[("Content-Disposition", f'attachment; filename="swarm-{rid}.conf"')])

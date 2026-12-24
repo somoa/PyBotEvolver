@@ -113,9 +113,12 @@ def untrained(setup: Dict[str, Any]):
     return cfg, np.random.default_rng(setup["shared"]["seed"]).standard_normal(n) * 2
 
 
-def _simulator(cfg: Config, genome, seeds, robots: Optional[int]):
+def _simulator(cfg: Config, genome, seeds, robots: Optional[int], stopped: int = 0, blind: int = 0):
+    """``stopped`` robots break down and ``blind`` ones lose their sensors halfway through the trial."""
     from ..evolution.evaluation import create_evaluation
-    from ..experiment import make_simulator
+    from ..experiment import make_simulator, with_failures
+    if stopped or blind:
+        cfg = with_failures(cfg, robots=int(stopped), sensors=int(blind), start=0.5)
     if robots:
         cfg = cfg.copy()
         cfg["--robots"].set("numberofrobots", int(robots))
@@ -188,12 +191,14 @@ def _actions(sim):
     return [dict(name="Wheels", labels=["left", "right"], signed=[1, 1])], lambda: w.wheel[0] / top
 
 
-def record(cfg: Config, genome, seed: int, setup: Dict[str, Any], robots: Optional[int] = None) -> Dict[str, Any]:
+def record(cfg: Config, genome, seed: int, setup: Dict[str, Any], robots: Optional[int] = None,
+           stopped: int = 0, blind: int = 0) -> Dict[str, Any]:
     """Simulate one trial. Positions are in millimetres, angles in hundredths of a radian and
     sensor and action values in hundredths, each flattened frame after frame. Flying robots and
-    what floats around them also have heights (``z``)."""
+    what floats around them also have heights (``z``). ``stops`` and ``blinds`` list, for every robot, the
+    second in which it breaks down or loses its sensors, or None."""
     with LOCK:
-        sim, ev = _simulator(cfg, genome, [seed], robots)
+        sim, ev = _simulator(cfg, genome, [seed], robots, stopped, blind)
         w = sim.world
         stride = max(1, -(-w.steps // MAX_FRAMES))
         pose, prey, carry, values, acts, score, hits, z, prey_z = [], [], [], [], [], [], [], [], []
@@ -229,6 +234,10 @@ def record(cfg: Config, genome, seed: int, setup: Dict[str, Any], robots: Option
         for s in sensors:
             if s["kind"] == "NestSensor" and setup["task"] == "cross":
                 s["name"] = "Target sensor"
+        fails = {}
+        if sim.failures:
+            fails = {key: [round(t * w.dt, 2) if t <= w.steps else None for t in times[0].tolist()]
+                     for key, times in (("stops", sim.failures.break_time), ("blinds", sim.failures.blind_time))}
         nest = None
         if w.nest_pos.shape[1]:
             x, y = w.nest_pos[0, 0]
@@ -236,7 +245,7 @@ def record(cfg: Config, genome, seed: int, setup: Dict[str, Any], robots: Option
         return dict(
             frames=len(pose), seconds=w.steps * w.dt, robots=w.N, radius=w.robot_radius,
             size=2 * w.boundary if flies else w.width, controllers=setup["shared"]["controllers"],
-            nest=nest, food=float(w.prey_radius), **space,
+            nest=nest, food=float(w.prey_radius), **space, **fails,
             light=dict(x=float(w.light_pos[0, 0, 0]), y=float(w.light_pos[0, 0, 1]), r=float(w.light_radius[0, 0]))
             if w.light_pos.shape[1] else None,
             watch=setup["world"].get("radius") if setup["task"] == "spread" else None,
@@ -246,11 +255,11 @@ def record(cfg: Config, genome, seed: int, setup: Dict[str, Any], robots: Option
             score=[round(x, 4) for x in score])
 
 
-def test(cfg: Config, genome, robots: Optional[int] = None) -> Dict[str, Any]:
+def test(cfg: Config, genome, robots: Optional[int] = None, stopped: int = 0, blind: int = 0) -> Dict[str, Any]:
     """Score on the same ``TEST_LAYOUTS`` layouts for every run, none of them used in training."""
     seeds = np.random.default_rng(987654321).integers(0, 2 ** 62, size=TEST_LAYOUTS)
     with LOCK:
-        sim, ev = _simulator(cfg, genome, seeds, robots)
+        sim, ev = _simulator(cfg, genome, seeds, robots, stopped, blind)
         sim.run()
         f = np.asarray(ev.get_fitness(), dtype=float)
     return dict(layouts=len(f), mean=float(f.mean()), sd=float(f.std()), low=float(f.min()), high=float(f.max()),

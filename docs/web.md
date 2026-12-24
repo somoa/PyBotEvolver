@@ -50,6 +50,8 @@ tells the direction of the nest: the tasks need them.
 * **Look inside a robot**: click one to see what it senses and does as it moves.
 * **Test**: score a controller on 50 layouts it has never seen, with as many robots as you like.
   Every run is tested on the same 50, so the results can be compared.
+* **Let robots fail**: below the arena, choose how many robots stop, or lose their sensors, halfway
+  through the trial. It applies to what you watch and to the test, not to the training. See [Robot failures](failures.md).
 * **Compare** up to three runs of a task, by experience or by training time.
 * **Share or keep**: *Copy link* lets anybody who can reach the server watch a run.
   *Download experiment* saves it as an [experiment file](experiment-files.md) for

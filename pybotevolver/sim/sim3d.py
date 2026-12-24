@@ -46,6 +46,13 @@ class MultirotorRobot(Robot):
         super().reset_positions()
         self.world.thrust[:] = 0
 
+    def halt(self, mask) -> None:
+        """A flying robot that breaks down sinks to the floor and stays just above it."""
+        w = self.world
+        gap = w.robot_z - w.robot_radius - 0.03
+        w.thrust[mask] = 0
+        w.thrust[..., 2] = np.where(mask, np.clip(-gap, -0.3, 0.3), w.thrust[..., 2])
+
     def move(self) -> None:
         w = self.world
         move_multirotor(w.robot_pos, w.robot_z, w.robot_ori, w.thrust, w.stop_timestep, w.robot_active, float(w.dt))
@@ -70,6 +77,9 @@ class MultirotorActuator(Actuator):
         self.command[..., 0] = (forward - 0.5) * 2.0 * self.scale[0]
         self.command[..., 1] = (turn - 0.5) * 2.0 * self.scale[1]
         self.command[..., 2] = (climb - 0.5) * 2.0 * self.scale[2]
+
+    def switch_off(self, robots) -> None:
+        self.command[robots] = 0
 
     def apply(self) -> None:
         w = self.world

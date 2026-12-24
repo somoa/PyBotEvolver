@@ -309,6 +309,9 @@ TASKS: List[Dict[str, Any]] = [
          params=_hover_params, robots=["crazyflie"]),
 ]
 
+# suggested for every task
+FAILURE_IDEA = "Let one robot stop halfway, then two, and test each time. Does the rest of the swarm make up for it?"
+
 SHARED = [
     choice("controllers", "Controllers", 1, [(1, "One for all robots"), (2, "Two, half the robots each")],
            help="With two, the swarm has two kinds of robots that can specialise. There is twice as much to learn."),
@@ -396,7 +399,8 @@ def method(key: str) -> Dict[str, Any]:
 
 def catalogue() -> Dict[str, Any]:
     """Everything the page needs to build its forms."""
-    return dict(tasks=[dict({k: t[k] for k in ("id", "name", "score", "score_max", "about", "scoring", "ideas", "traits")},
+    return dict(tasks=[dict({k: t[k] for k in ("id", "name", "score", "score_max", "about", "scoring", "traits")},
+                            ideas=t["ideas"] + [FAILURE_IDEA],
                             params={r: params(t, robot(r)) for r in t["robots"]}) for t in TASKS],
                 robots=[{k: r[k] for k in ("id", "name", "about")} for r in ROBOTS],
                 methods=METHODS, shared=SHARED)

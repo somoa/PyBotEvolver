@@ -86,6 +86,9 @@ sim.run()
 print(ev.get_fitness())     # one value per world
 ```
 
+To let robots fail during the simulation, and to test a controller with more and more failures, see
+[Robot failures](failures.md#from-python).
+
 ## Replay in a window or to a file
 
 ```python

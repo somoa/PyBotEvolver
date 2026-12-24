@@ -72,6 +72,9 @@ class KilobotMotorActuator(Actuator):
         self.power[..., 0] = left
         self.power[..., 1] = right
 
+    def switch_off(self, robots) -> None:
+        self.power[robots] = 0
+
     def apply(self) -> None:
         w = self.world
         p = self.power
@@ -135,6 +138,9 @@ class KilobotMessageActuator(Actuator):
             raise ValueError(f"KilobotMessageActuator: values must be between 1 and {MESSAGE_BYTES}")
         self.outgoing = np.zeros((world.E, world.N, self.values))
         self.sent = np.zeros((world.E, world.N, self.values))
+
+    def switch_off(self, robots) -> None:
+        self.outgoing[robots] = 0
 
     def apply(self) -> None:
         self.sent = np.rint(np.clip(self.outgoing, 0.0, 1.0) * 255.0) / 255.0
@@ -200,7 +206,7 @@ class KilobotNeighborSensor(Sensor):
                                  f"KilobotMessageActuator with values={self.message_values} or more")
             sent = radio.sent
         self.readings = np.zeros((w.E, w.N, self.n_values))
-        _hear_neighbors(w.robot_pos, w.robot_active, float(self.range), float(self.noise), float(self.loss),
+        _hear_neighbors(w.robot_pos, w.robot_active & w.robot_working, float(self.range), float(self.noise), float(self.loss),
                         float(self.crowd), sent, self.message_values, self.readings)
 
 

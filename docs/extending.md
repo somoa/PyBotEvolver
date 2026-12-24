@@ -41,6 +41,7 @@ looping over robots. That is what keeps it fast.
 | `robot_ori` | (E, N) | Heading in radians |
 | `robot_z` | (E, N) | Height (3D) |
 | `robot_active` | (E, N) | False for robots that are not in this sample |
+| `robot_working` | (E, N) | False once a robot has [broken down](failures.md). It is still there. |
 | `robot_radius` | float | Body radius |
 | `collided` | (E, N) | Touched something this step |
 | `carrying` | (E, N) | Index of the carried prey, or −1 |
@@ -195,6 +196,10 @@ class BrakeNNOutput(NNOutput):       # found automatically: actuator name with N
     def apply(self, v):              # v: (E, N, n) in [0, 1]
         self.actuator.brake = v[..., 0] > 0.5
 ```
+
+A robot that [breaks down](failures.md) is stopped for you. If your actuator does anything else than move the
+robot, also write `switch_off(self, robots)`, which gets the mask `(E, N)` of the broken robots before every
+`apply` and should cancel their commands.
 
 ## Exporting your own network
 

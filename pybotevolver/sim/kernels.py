@@ -173,9 +173,9 @@ def push_same(pos, radius, valid, rng, java_math=False):
     return overlap
 
 
-def _push_cross_py(apos, bpos, ra, rb, avalid, bvalid, mass, java_math):
+def _push_cross_py(apos, bpos, ra, rb, avalid, bvalid, mass, java_math, apushing):
     """Robot (a) vs prey (b) overlaps: both pushed by half the overlap; prey heavier than the
-    number of touching robots stays put (JBotSim 'heavy' prey)."""
+    number of touching robots stays put (JBotSim 'heavy' prey). Only robots in ``apushing`` count."""
     E, A = avalid.shape
     B = bvalid.shape[1]
     rr = ra + rb
@@ -187,7 +187,7 @@ def _push_cross_py(apos, bpos, ra, rb, avalid, bvalid, mass, java_math):
             if mass > 1:
                 count = 0
                 for i in range(A):
-                    if avalid[e, i]:
+                    if avalid[e, i] and apushing[e, i]:
                         dx = bpos[e, j, 0] - apos[e, i, 0]
                         dy = bpos[e, j, 1] - apos[e, i, 1]
                         if _dist(dx, dy, java_math) - rr < 0:
@@ -218,12 +218,13 @@ def _push_cross_py(apos, bpos, ra, rb, avalid, bvalid, mass, java_math):
 _push_cross_nb = _jit(_push_cross_py)
 
 
-def push_cross(apos, bpos, ra, rb, avalid, bvalid, mass, rng, java_math=False):
+def push_cross(apos, bpos, ra, rb, avalid, bvalid, mass, rng, java_math=False, apushing=None):
     E, B = bvalid.shape
     if B == 0 or avalid.shape[1] == 0:
         return
     fn = _push_cross_nb if HAVE_NUMBA else _push_cross_py
-    fn(apos, bpos, float(ra), float(rb), avalid, bvalid, float(mass), bool(java_math))
+    fn(apos, bpos, float(ra), float(rb), avalid, bvalid, float(mass), bool(java_math),
+       avalid if apushing is None else apushing)
 
 
 # ------------------------------------------------------------------------------ helpers

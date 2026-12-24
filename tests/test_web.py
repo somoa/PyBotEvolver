@@ -247,6 +247,11 @@ def test_train_watch_and_test(client, method, controllers, robot):
         assert d["robots"] == 7
     t = client(f"/api/runs/{rid}/test?checkpoint={ks[-1]}")
     assert t["layouts"] == 50 and t["low"] <= t["mean"] <= t["high"]
+    d = client(f"/api/runs/{rid}/replay?checkpoint={ks[-1]}&stopped=1&blind=2")
+    assert [x for x in d["stops"] if x is not None] == [seconds / 2] and sum(x is not None for x in d["blinds"]) == 2
+    broken = client(f"/api/runs/{rid}/test?checkpoint={ks[-1]}&stopped=4")
+    assert broken["layouts"] == 50 and client(f"/api/runs/{rid}/test?checkpoint={ks[-1]}") == t
+    assert client.status(f"/api/runs/{rid}/test?checkpoint={ks[-1]}&stopped=-1") == 400
     assert client.status(f"/api/runs/{rid}/replay?checkpoint=999") == 404
     conf = parse_conf_string(client(f"/api/runs/{rid}/experiment", raw=True))
     assert conf["--robots"].int("numberofrobots") == 4

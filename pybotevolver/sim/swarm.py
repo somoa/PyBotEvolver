@@ -131,10 +131,10 @@ class CollectiveTransportEnvironment(Environment):
         return np.linalg.norm(w.prey_pos[:, 0] - w.nest_pos[:, 0], axis=-1)
 
     def pushing(self) -> np.ndarray:
-        """(worlds, robots): which robots touch the object."""
+        """(worlds, robots): which robots touch the object. Broken ones do not push."""
         w = self.world
         d = np.linalg.norm(w.robot_pos - w.prey_pos[:, :1], axis=-1)
-        return w.robot_active & (d < w.robot_radius + w.prey_radius + 0.01)
+        return w.robot_active & w.robot_working & (d < w.robot_radius + w.prey_radius + 0.01)
 
     def update(self) -> None:
         np.maximum(self.delivered, self.distance() < self.target_radius, out=self.delivered)
@@ -214,7 +214,8 @@ class PredatorPreyEnvironment(Environment):
     def update(self) -> None:
         w, k = self.world, self.n_predators
         d = norm(w.robot_pos[:, :k, None] - w.robot_pos[:, None, k:], w.java_math)      # (E, predators, prey)
-        real = w.robot_active[:, :k, None] & w.robot_active[:, None, k:]
+        hunting = w.robot_active[:, :k] & w.robot_working[:, :k]
+        real = hunting[:, :, None] & w.robot_active[:, None, k:]
         holds = real & (d < 2 * w.robot_radius + self.catch_distance)
         n = holds.sum(1)
         caught = n >= self.catchers

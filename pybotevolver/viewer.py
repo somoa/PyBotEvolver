@@ -48,6 +48,8 @@ def view(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None
     for c in robots:
         ax.add_patch(c)
     heads, = ax.plot([], [], "k-", lw=1, zorder=4)
+    broken, = ax.plot([], [], "x", color="k", ms=9, mew=2, zorder=5)     # robots that have stopped
+    blind, = ax.plot([], [], "o", mfc="none", mec="#c2410c", ms=15, mew=2, zorder=5)   # and that lost sensors
     info = ax.text(0.02, 0.98, "", transform=ax.transAxes, va="top", family="monospace")
     ax.set_title(title)
 
@@ -74,9 +76,10 @@ def view(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None
             xs += [p[0], p[0] + np.cos(o) * w.robot_radius * 1.6, np.nan]
             ys += [p[1], p[1] + np.sin(o) * w.robot_radius * 1.6, np.nan]
         heads.set_data(xs, ys)
+        text = _failed(sim, world, lambda mask, mark: mark.set_data(*w.robot_pos[world][mask].T), broken, blind)
         fit = "" if evaluation is None else f"  fitness {float(np.asarray(evaluation.get_fitness())[world]):.3f}"
-        info.set_text(f"step {w.time}/{w.steps}{fit}")
-        return [prey_sc, heads, info] + robots + big
+        info.set_text(f"step {w.time}/{w.steps}{fit}{text}")
+        return [prey_sc, heads, broken, blind, info] + robots + big
 
     def update(_):
         for _ in range(steps_per_frame):
@@ -96,6 +99,18 @@ def view(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = None
     else:
         plt.show()
     return anim
+
+
+def _failed(sim, world, place, broken, blind) -> str:
+    """Mark the robots of ``--failures`` that have failed so far, and return the line that counts them."""
+    f = getattr(sim, "failures", None)
+    if f is None:
+        return ""
+    stopped, lost = f.broken[world], f.blind[world] & ~f.broken[world]
+    place(stopped, broken)
+    place(lost, blind)
+    parts = [f"{m.sum()} {what}" for m, what in ((stopped, "stopped (x)"), (lost, "without sensors (o)")) if m.any()]
+    return "\n" + ", ".join(parts) if parts else ""
 
 
 def _sphere(ax, c, r, color, alpha, res=14):
@@ -143,6 +158,8 @@ def view3d(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = No
     robot_sc = ax.scatter([], [], [], s=70, c="#555", edgecolors="k", depthshade=False)
     shadows = ax.scatter([], [], [], s=12, c="#cccccc", depthshade=False)
     heads, = ax.plot([], [], [], "k-", lw=1.2)
+    broken, = ax.plot([], [], [], "x", color="k", ms=11, mew=2)
+    blind, = ax.plot([], [], [], "o", mfc="none", mec="#c2410c", ms=15, mew=2)
     info = ax.text2D(0.02, 0.97, "", transform=ax.transAxes, va="top", family="monospace")
     azim = [ax.azim]
 
@@ -168,11 +185,13 @@ def view3d(sim, evaluation=None, interval_ms: int = 30, save: Optional[str] = No
         heads.set_data(xs, ys)
         heads.set_3d_properties(zs)
         fit = "" if evaluation is None else f"  fitness {float(np.asarray(evaluation.get_fitness())[world]):.3f}"
-        info.set_text(f"step {w.time}/{w.steps}{fit}")
+        text = _failed(sim, world, lambda mask, mark: mark.set_data_3d(*w.robot_pos[world][mask].T, w.robot_z[world][mask]),
+                       broken, blind)
+        info.set_text(f"step {w.time}/{w.steps}{fit}{text}")
         if rotate:
             azim[0] += rotate
             ax.view_init(elev=22, azim=azim[0])
-        return [prey_sc, robot_sc, heads, info]
+        return [prey_sc, robot_sc, heads, broken, blind, info]
 
     def update(_):
         for _ in range(steps_per_frame):

@@ -22,6 +22,7 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
   collective transport, predator-prey, two-team foraging, light poles, walled arenas, aerial foraging and 3D obstacle navigation.
 * Watch evolved controllers in an animated 2D or 3D replay, or save the replay as a GIF or MP4.
 * Measure how good a controller is on hundreds of new random environments (post-evaluation).
+* Let robots or their sensors fail in the middle of a trial, to measure how well a swarm copes.
 * Train controllers with deep reinforcement learning (PPO, SAC... via Stable-Baselines3),
   including heterogeneous swarms where groups of robots learn different controllers.
 * Evolve with CMA-ES, or evolve the shape of the network as well with NEAT.
@@ -41,6 +42,7 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 | Run, resume, replay and measure experiments | [Running experiments](running.md) |
 | Train and watch swarms in the browser, without programming | [Web app](web.md) |
 | Study flocking, dispersion, collective transport or predator-prey | [Swarm tasks](swarm-tasks.md) |
+| Test how well a swarm copes when robots break down | [Robot failures](failures.md) |
 | Use flying robots and 3D worlds | [3D worlds](3d.md) |
 | Train controllers with deep reinforcement learning, or give groups of robots different controllers | [Deep reinforcement learning](rl.md) |
 | Evolve better with CMA-ES, or evolve the shape of the network with NEAT | [CMA-ES and NEAT](cmaes-neat.md) |
