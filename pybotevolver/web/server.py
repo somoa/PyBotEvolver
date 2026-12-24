@@ -14,6 +14,9 @@
     GET    /api/runs/ID/map?checkpoint=K   behaviour map of an evolution
     GET    /api/runs/ID/network?checkpoint=K&cell=C,R   neurons and connections grown by NEAT
     GET    /api/runs/ID/experiment    the run as an experiment file
+    POST   /api/comparisons           {ids, runs, same}: train the setups of some runs many times and compare them
+    GET    /api/runs/ID/report        the report of a comparison, a web page
+    GET    /api/runs/ID/files         its report, charts and tables, zipped
 
 A visitor is whoever sends the same ``X-Visitor`` header, a random string the page keeps in
 the browser. It decides whose runs are listed and who can stop or delete them. Anyone with
@@ -23,17 +26,19 @@ from __future__ import annotations
 
 import gzip
 import importlib.util
+import io
 import json
 import mimetypes
 import os
 import re
 import threading
 import traceback
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import replay
-from .runs import RunError, RunManager
+from .runs import ACTIVE, COMPARISON_RUNS, RunError, RunManager
 from .tasks import build_config, catalogue, clean_setup
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -62,7 +67,7 @@ class App:
 
     # each returns something to send as JSON
     def catalogue(self):
-        return dict(catalogue(), rl=self.rl, max_minutes=self.runs.max_minutes, layouts=replay.TEST_LAYOUTS)
+        return dict(catalogue(), rl=self.rl, max_minutes=self.runs.max_minutes, comparison_runs=COMPARISON_RUNS, layouts=replay.TEST_LAYOUTS)
 
     def preview(self, data, seed):
         try:
@@ -89,8 +94,30 @@ class App:
         d = self.runs.describe(r, client)  # the state first: a finished run has all its rows
         return dict(d, since=since, rows=r.progress(since))
 
-    def _map(self, rid, checkpoint):
+    def compare(self, client, ids, runs, same):
+        return self.runs.describe(self.runs.compare(client, ids, runs, same), client)
+
+    def _results(self, rid):
         r = self.runs.get(rid)
+        path = os.path.join(r.folder, "report.html")
+        if r.setup["method"] != "comparison" or r.state in ACTIVE or not os.path.exists(path):
+            raise RunError("There is no report here yet", 404)
+        return r
+
+    def report(self, rid):
+        with open(os.path.join(self._results(rid).folder, "report.html"), "rb") as f:
+            return f.read()
+
+    def files(self, rid):
+        from ..comparison import load_comparison
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for p in load_comparison(self._results(rid).folder).files():
+                z.write(p, f"comparison-{rid}/{os.path.basename(p)}")
+        return out.getvalue()
+
+    def _map(self, rid, checkpoint):
+        r = self.runs.training(rid)
         return self.maps.get((rid, checkpoint), lambda: replay.behaviour_map(r.folder, r.setup, checkpoint))
 
     def map(self, rid, checkpoint):
@@ -100,7 +127,7 @@ class App:
             raise RunError(str(e), 404)
 
     def _controller(self, rid, checkpoint, cell):
-        r = self.runs.get(rid)
+        r = self.runs.training(rid)
         setup = r.setup
         try:
             bmap = self._map(rid, checkpoint) if cell else None
@@ -109,7 +136,7 @@ class App:
             raise RunError(str(e), 404)
 
     def replay(self, rid, checkpoint, seed, robots, cell=None, stopped=0, blind=0):
-        self.runs.get(rid)
+        self.runs.training(rid)
 
         def make():
             setup, (cfg, genome) = self._controller(rid, checkpoint, cell)
@@ -117,7 +144,7 @@ class App:
         return self.cache.get(("replay", rid, checkpoint, seed, robots, cell, stopped, blind), make)
 
     def test(self, rid, checkpoint, robots, cell=None, stopped=0, blind=0):
-        self.runs.get(rid)
+        self.runs.training(rid)
 
         def make():
             _, (cfg, genome) = self._controller(rid, checkpoint, cell)
@@ -132,7 +159,7 @@ class App:
             raise RunError(str(e), 404)
 
     def experiment(self, rid):
-        return build_config(self.runs.get(rid).setup, output=f"runs/{rid}", workers=0).to_conf()
+        return build_config(self.runs.training(rid).setup, output=f"runs/{rid}", workers=0).to_conf()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -251,6 +278,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(setup, dict):
                 raise RunError("Expected a setup")
             return self._json(app.create(client, dict(setup, name=body.get("name"))), 201)
+        if path == "comparisons" and verb == "POST":
+            return self._json(app.compare(client, body.get("ids"), body.get("runs"), body.get("same")), 201)
         m = re.fullmatch(r"runs/([0-9a-f]{12})(?:/(\w+))?", path)
         if m:
             rid, what = m.groups()
@@ -262,6 +291,11 @@ class Handler(BaseHTTPRequestHandler):
             if verb == "GET":
                 if not what:
                     return self._json(app.run(rid, client, integer("since", 0, 0, 10 ** 9)))
+                if what == "report":
+                    return self._send(app.report(rid), "text/html; charset=utf-8")
+                if what == "files":
+                    return self._send(app.files(rid), "application/zip",
+                                      extra=[("Content-Disposition", f'attachment; filename="comparison-{rid}.zip"')])
                 robots = integer("robots", None, 1, 40)
                 failing = dict(stopped=integer("stopped", 0, 0, 40), blind=integer("blind", 0, 0, 40))
                 cell = query.get("cell", [None])[0]

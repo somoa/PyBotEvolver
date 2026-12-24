@@ -106,6 +106,8 @@ for n in (3, 5, 8):
     evolve(cfg, quiet=True)
 ```
 
+To repeat each setting with several seeds and get charts and statistics, use [`compare`](comparison.md#from-python).
+
 ## Windows and the `spawn` start method
 
 On Windows, worker processes are started with `spawn`, which re-imports your script. Put

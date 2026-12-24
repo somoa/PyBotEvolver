@@ -78,6 +78,15 @@
       <p id="curve-note" class="soft"></p>
       <details id="numbers"><summary>Show the numbers</summary><div class="scroll"></div></details>
     </section>
+    <section id="repeat-box" hidden>
+      <h2>Which is really better?</h2>
+      <p class="soft">One run can be lucky. Train each setup on the chart many times and get a report with charts and statistics.</p>
+      <div class="bar"><label for="repeat-runs">Runs of each</label><select id="repeat-runs"></select>
+        <button id="repeat" type="button">Repeat and compare</button></div>
+      <label class="tick"><input id="repeat-same" type="checkbox" checked> Same experience for all</label>
+      <p class="soft" id="repeat-note"></p>
+    </section>
+    <section id="comparisons-box" hidden><h2>Your comparisons</h2><ul id="comparisons"></ul></section>
     <section id="map-box" hidden>
       <div class="head"><h2>Behaviour map</h2><button id="map-best" type="button">Watch the best</button></div>
       <p class="soft">Each square is one way to behave. The stronger its colour, the better the best network found that behaves like that. Choose one to watch it.</p>

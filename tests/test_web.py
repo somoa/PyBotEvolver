@@ -325,6 +325,35 @@ def test_queue_stop_and_ownership(client, server):
     assert not os.path.exists(folder)
 
 
+def test_repeat_and_compare(client, server):
+    pytest.importorskip("torch")
+    import io
+    import zipfile
+    ids = []
+    for method in ("evolution", "rl"):
+        ids.append(client.train(dict(task="light", method=method, world=dict(duration=10, robots=2), training=TINY[method])))
+        assert client.wait(ids[-1], "done", "failed")["state"] == "done"
+    ask = dict(ids=ids, runs=5, same=False)
+    for bad in (dict(ids=ids[:1]), dict(ids=[ids[0]] * 2), dict(ids="x"), dict(runs=1000), dict(runs=[5]), dict(same=1), dict(ids=[1, 2])):
+        assert client.status("/api/comparisons", "POST", dict(ask, **bad)) == 400
+    cid = client("/api/comparisons", "POST", ask)["id"]
+    assert client.status(f"/api/runs/{cid}/report", raw=True) == 404                  # not ready
+    r = client.wait(cid, "done", "failed", seconds=200)
+    assert r["state"] == "done", r["reason"]
+    assert [x["k"] for x in r["rows"]] == list(range(1, 11))
+    page = client(f"/api/runs/{cid}/report", raw=True)
+    assert "Evolution (run 1)" in page and "Deep RL (run 2)" in page
+    with urllib.request.urlopen(f"{client.base}/api/runs/{cid}/files") as f:
+        assert any(n.endswith("runs.csv") for n in zipfile.ZipFile(io.BytesIO(f.read())).namelist())
+    for what in ("replay?checkpoint=0", "test?checkpoint=0", "map", "experiment", "network"):
+        assert client.status(f"/api/runs/{cid}/{what}", raw=True) == 404
+    assert client.status("/api/comparisons", "POST", dict(ask, ids=[ids[0], cid])) == 404
+    assert client.status(f"/api/runs/{ids[0]}/report", raw=True) == 404
+    second = client("/api/comparisons", "POST", ask)["id"]                             # stopped before a run ends
+    client(f"/api/runs/{second}/stop", "POST")
+    assert client.wait(second, "stopped", "failed")["state"] == "stopped"
+
+
 def test_page_and_bad_requests(client, server):
     assert "Swarm Lab" in client("/", raw=True)
     assert client.status("/static/app.js", raw=True) == 200

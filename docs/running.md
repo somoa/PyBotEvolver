@@ -18,6 +18,7 @@ pybotevolver bench    EXPERIMENT [--worlds N]
 pybotevolver convert  EXPERIMENT OUTPUT.yaml|OUTPUT.json|OUTPUT.conf
 pybotevolver train-rl EXPERIMENT [--output DIR] [--timesteps N] [--worlds N]
                       [--trainer auto|sb3|multigroup|alternating] [--seed S] [--quiet]
+pybotevolver compare  "NAME=EXPERIMENT" "NAME=EXPERIMENT" ... --output DIR [--runs N] [--experience N|same]
 ```
 
 `train-rl` trains controllers with deep reinforcement learning instead of evolution; see
@@ -157,6 +158,11 @@ Turns a trained controller into a program for a real Thymio II or e-puck2. See
 ```bash
 pybotevolver export runs/thymio_explore
 ```
+
+## compare
+
+Trains several methods many times each and writes a report on which is better, with charts and statistics. See
+[Comparing methods](comparison.md).
 
 ## Reproducibility
 
