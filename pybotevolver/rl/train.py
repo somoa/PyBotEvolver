@@ -159,10 +159,6 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
     (the path of ``_policy.conf``; both need an output folder) and ``trainer`` (the trained
     Stable-Baselines3 model, the dict of models of ``alternating``, or the MultiGroupPPO).
     """
-    from stable_baselines3.common.vec_env import VecMonitor
-    from ..controllers.policies import SB3Policy
-    from .vec_env import RobotVecEnv
-
     rl = (config.get("--rl") or Args()).copy()
     folder = output or config.value("--output")
     timesteps = int(timesteps or rl.float("timesteps", 100000))
@@ -182,6 +178,10 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
     trainer = (trainer or rl.str("trainer", "auto") or "auto").lower()
     if trainer == "auto":
         trainer = "sb3" if len(groups) == 1 else "multigroup"
+    if trainer in ("sb3", "alternating"):       # multigroup only needs PyTorch
+        from stable_baselines3.common.vec_env import VecMonitor
+        from ..controllers.policies import SB3Policy
+        from .vec_env import RobotVecEnv
     log = _Log(folder, [g.name for g in probe.controller.groups], quiet)
     if not quiet:
         print(f"Training {', '.join(groups)} with {trainer} for {timesteps:,} steps on {worlds} worlds")

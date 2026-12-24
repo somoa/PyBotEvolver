@@ -8,7 +8,7 @@ RUN pip install --no-cache-dir torch --index-url ${TORCH_INDEX}
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY pybotevolver pybotevolver
-RUN pip install --no-cache-dir -e . \
+RUN pip install --no-cache-dir -e '.[viewer]' \
     && useradd --create-home lab && mkdir /data && chown -R lab /app /data
 USER lab
 # compile the simulator now, so that the app starts quickly

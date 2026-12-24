@@ -12,6 +12,7 @@ the same robot with deep reinforcement learning
 ([`phototaxis_rl_colab.ipynb`](notebooks/phototaxis_rl_colab.ipynb)), finding many different
 solutions with novelty search and MAP-Elites ([`diversity_colab.ipynb`](notebooks/diversity_colab.ipynb)),
 and evolving the shape of the network too with NEAT ([`cmaes_neat_colab.ipynb`](notebooks/cmaes_neat_colab.ipynb)).
+Another [compares evolution and deep RL](notebooks/comparison_colab.ipynb) with repeated runs and statistics.
 Four more are about swarms: [flocking](notebooks/flocking_colab.ipynb),
 [dispersion](notebooks/dispersion_colab.ipynb),
 [collective transport](notebooks/collective_transport_colab.ipynb) and
@@ -139,6 +140,16 @@ pybotevolver train-rl examples/heterogeneous_rl.conf   # two groups learning at 
 | `pybotevolver.rl.RobotParallelEnv` | PettingZoo `ParallelEnv`, one agent per robot |
 | `pybotevolver.rl.MultiGroupPPO` | Trains several groups of robots at the same time |
 | `pybotevolver.rl.train_rl` | Trains from the `--rl` section of an experiment (also `pybotevolver train-rl`) |
+
+## Comparing methods
+
+`pybotevolver compare` trains each method many times, tests every result on the same new layouts, and writes a
+report with charts (PNG and PDF), tables (CSV and LaTeX) and statistics. See [`docs/comparison.md`](docs/comparison.md).
+
+```bash
+pybotevolver compare "Evolution=examples/phototaxis.conf" "Deep RL=examples/phototaxis_rl.conf" \
+    --runs 10 --experience 400000 --output runs/light_comparison
+```
 
 ## Real robots
 

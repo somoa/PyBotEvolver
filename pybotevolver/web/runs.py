@@ -14,10 +14,11 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
-from .tasks import clean_setup, default_name
+from .tasks import clean_setup, default_name, task
 from .worker import write_json
 
 ACTIVE = ("queued", "running")
+COMPARISON_RUNS = (5, 10, 20)      # how many times a comparison can train each setup
 
 
 class RunError(Exception):
@@ -89,18 +90,49 @@ class RunManager:
             raise RunError(str(e))
         name = data.get("name")
         name = re.sub(r"\s+", " ", name).strip()[:60] if isinstance(name, str) else ""
+        return self._add(client, setup, name or default_name(setup))
+
+    def compare(self, client: str, ids: Any, runs: Any, same: Any) -> Run:
+        """Queue a comparison: the setups of the runs ``ids``, each trained ``runs`` times again. With ``same``,
+        all train on as much experience as the longest one."""
+        if not client:
+            raise RunError("Missing visitor id")
+        if not isinstance(ids, list) or not 2 <= len(ids) <= 3 or not all(isinstance(i, str) for i in ids) or len(set(ids)) < len(ids):
+            raise RunError("Choose two or three different runs to compare")
+        if isinstance(runs, bool) or runs not in COMPARISON_RUNS or not isinstance(same, bool):
+            raise RunError(f"The number of runs must be one of {', '.join(map(str, COMPARISON_RUNS))}")
+        chosen = [self.training(i) for i in ids]
+        if len({r.setup["task"] for r in chosen}) > 1:
+            raise RunError("Only runs of the same task can be compared")
+        about = task(chosen[0].setup["task"])["name"] + ", "          # the same for all, so it says nothing
+        names = [r.meta["name"][len(about):] if r.meta["name"].startswith(about) else r.meta["name"] for r in chosen]
+        names = [f"{n} (run {r.meta.get('number', 1)})" for n, r in zip(names, chosen)]
+        names = [n if names.count(n) == 1 else f"{n} {r.id[:4]}" for n, r in zip(names, chosen)]
+        setup = dict(method="comparison", task=chosen[0].setup["task"], runs=int(runs), same=same,
+                     methods=[dict(name=n, setup=r.setup) for n, r in zip(names, chosen)])
+        return self._add(client, setup, " vs ".join(names))
+
+    def training(self, rid: str) -> Run:
+        run = self.get(rid)
+        if run.setup["method"] == "comparison":
+            raise RunError("This is a comparison, not a training run", 404)
+        return run
+
+    def _add(self, client: str, setup: Dict[str, Any], name: str) -> Run:
         owner = _owner(client)
         with self.lock:
             active = sum(r.state in ACTIVE and r.meta["owner"] == owner for r in self.runs.values())
             if active >= self.per_visitor:
                 raise RunError(f"You already have {active} runs waiting or training. Stop one first.", 429)
-            number = 1 + max([r.meta.get("number", 0) for r in self.runs.values() if r.meta["owner"] == owner] or [0])
+            compares = setup["method"] == "comparison"          # these have numbers of their own
+            number = 1 + max([r.meta.get("number", 0) for r in self.runs.values() if r.meta["owner"] == owner
+                              and (r.meta["method"] == "comparison") == compares] or [0])
             rid = secrets.token_hex(6)
             folder = os.path.join(self.data, rid)
             os.makedirs(folder)
             write_json(os.path.join(folder, "setup.json"), setup)
             run = Run(folder, dict(id=rid, owner=owner, number=number, state="queued", created=time.time(), reason=None,
-                                   name=name or default_name(setup), task=setup["task"], method=setup["method"]))
+                                   name=name, task=setup["task"], method=setup["method"]))
             run.save()
             self.runs[rid] = run
             self._start_waiting()

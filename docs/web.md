@@ -59,6 +59,11 @@ The learning curves of the two methods do not measure the same thing: evolution 
 network of each generation, deep RL the average of a controller that is still exploring. Use
 **Test** to compare them.
 
+One run of each can still be luck. With two or three runs on the chart, **Repeat and compare** trains each setup 5, 10
+or 20 more times and gives you a report with charts and statistics, and the files for a paper. See
+[Comparing methods](comparison.md). It counts as one run in the queue, and `--max-minutes` applies to the whole comparison: when
+the time is up, the report covers the runs that have finished.
+
 ## For a class
 
 One computer can serve a whole class:

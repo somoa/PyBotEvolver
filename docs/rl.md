@@ -201,6 +201,11 @@ that is being trained elsewhere, call
 `simulation.set_policy(group, SB3Policy.from_model(model, ...))` or
 `TorchPolicy.from_module(module, ...)`.
 
+## Evolution or deep RL?
+
+`pybotevolver compare` trains both many times and tells you which is better on your task. See
+[Comparing methods](comparison.md).
+
 ## Tips
 
 * More `worlds` give more experience per step and are nearly free up to a few dozen;

@@ -1,7 +1,7 @@
 """Trains one run of the web app: ``python -m pybotevolver.web.worker FOLDER``.
 
 The folder holds ``setup.json``. The worker writes ``progress.jsonl`` (one line per
-generation or training round), the usual PyBotEvolver output files, and ``result.json``
+generation or training round, or per finished run of a comparison), the usual PyBotEvolver output files, and ``result.json``
 when it ends. It stops early, keeping what it has learned, when a file called ``stop``
 appears, when ``--max-minutes`` have passed, or when the server that started it is gone.
 """
@@ -93,6 +93,28 @@ def train_rl(cfg, folder: str, progress: Progress) -> None:
     cfg.save(os.path.join(folder, "_policy.conf"))  # "pybotevolver view FOLDER" uses it
 
 
+def train_comparison(setup, folder: str, workers: int, progress: Progress) -> None:
+    from ..comparison import compare
+    from .tasks import task
+    done = [0]
+
+    def on_run(k, total):
+        done[0] = k
+        progress.row(k, k, 0, 0, 0)
+
+    try:
+        compare({m["name"]: build_config(m["setup"]) for m in setup["methods"]}, folder, runs=setup["runs"],
+                experience="same" if setup["same"] else None, jobs=workers, title=task(setup["task"])["name"],
+                score_name=task(setup["task"])["score"], quiet=True, on_run=on_run, should_stop=progress.should_stop)
+    except ValueError:
+        if done[0] or not progress.reason:     # otherwise it was stopped before there was anything to report
+            raise
+
+
+def finish(folder: str, progress: Progress, result: dict) -> None:
+    write_json(os.path.join(folder, "result.json"), dict(result, seconds=round(time.time() - progress.start, 1)))
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser()
     p.add_argument("folder")
@@ -104,6 +126,9 @@ def main(argv=None) -> None:
     try:
         with open(os.path.join(folder, "setup.json")) as f:
             setup = json.load(f)
+        if setup["method"] == "comparison":
+            train_comparison(setup, folder, a.workers, progress)
+            return finish(folder, progress, dict(state="stopped" if progress.reason else "done", reason=progress.reason))
         os.chdir(folder)  # and "--output .", because experiment files cannot hold paths with spaces
         cfg = build_config(setup, output=".", workers=a.workers)
         if setup["method"] == "evolution":
@@ -114,8 +139,7 @@ def main(argv=None) -> None:
     except Exception as e:
         traceback.print_exc()
         result = dict(state="failed", reason=f"{type(e).__name__}: {e}")
-    result["seconds"] = round(time.time() - progress.start, 1)
-    write_json(os.path.join(folder, "result.json"), result)
+    finish(folder, progress, result)
 
 
 if __name__ == "__main__":

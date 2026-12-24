@@ -10,6 +10,7 @@
     pybotevolver convert  experiment.conf experiment.yaml
     pybotevolver train-rl experiment.conf [--timesteps 500000] [--worlds 32] [--trainer sb3]
     pybotevolver export   output_folder [--format aseba|python|c] [--output FILE]
+    pybotevolver compare  "Evolution=a.conf" "Deep RL=b.conf" --runs 10 --output FOLDER
     pybotevolver web      [--host 0.0.0.0] [--port 8000]
 """
 from __future__ import annotations
@@ -256,6 +257,44 @@ def cmd_export(a):
         print(f"Wrote {f}")
 
 
+def cmd_compare(a):
+    from .comparison import compare, load_comparison
+    from .comparison.study import split_method
+    if len(a.methods) == 1 and os.path.isdir(a.methods[0]):
+        try:
+            res = load_comparison(a.methods[0])
+        except (FileNotFoundError, ValueError) as e:
+            raise SystemExit(str(e))
+        res.save()
+    else:
+        if not a.output:
+            raise SystemExit("Choose a folder for the results with --output")
+        methods = {}
+        for text in a.methods:
+            name, path, extra = split_method(text)
+            if name in methods:
+                raise SystemExit(f"Two methods are called {name}. Name them: \"NAME={text}\"")
+            try:
+                methods[name] = load_config(path, " ".join([extra] + a.extra).strip() or None)
+            except OSError as e:
+                raise SystemExit(f"Cannot read {path}: {e.strerror}")
+        try:
+            res = compare(methods, a.output, runs=a.runs, experience=a.experience, samples=a.samples, points=a.points,
+                          seed=a.seed, jobs=a.jobs, title=a.title, score_name=a.score_name)
+        except (ValueError, RuntimeError, ImportError) as e:
+            raise SystemExit(str(e))
+        except KeyboardInterrupt:
+            raise SystemExit("\nStopped. Run the same command again to continue.")
+    print()
+    for s in res.summary():
+        print(f"{s['method']}: mean {res.number(s['mean'])} (95% interval {res.number(s['low'])} to {res.number(s['high'])}), {s['runs']} runs")
+    for line in res.findings():
+        print(line)
+    for line in res.warnings():
+        print(f"Note: {line}")
+    print(f"Report: {os.path.join(res.folder, 'report.html')}")
+
+
 def cmd_web(a):
     from .web.server import serve
     try:
@@ -269,7 +308,7 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
     if argv and argv[0] not in ("evolve", "view", "posteval", "map", "network", "info", "bench", "convert", "train-rl", "export",
-                                 "web", "-h", "--help"):
+                                 "compare", "web", "-h", "--help"):
         argv = ["evolve"] + argv
     p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -356,6 +395,24 @@ def main(argv=None):
     x.add_argument("--generation", type=int, help="export the best controller of this generation")
     x.add_argument("--group", help="which controller, when groups of robots have different ones")
     x.set_defaults(fn=cmd_export)
+
+    q = sub.add_parser("compare", help="train several methods many times each, and report which is better")
+    q.add_argument("methods", nargs="+", metavar="NAME=FILE",
+                   help='experiment to compare, with optional extra settings: "CMA-ES=a.conf --population '
+                        'classname=CMAESPopulation". Or the folder of a comparison, to write its report again')
+    q.add_argument("--output", help="folder for the results. If the comparison is already there, it is continued")
+    q.add_argument("--runs", type=int, default=10, help="runs of each method (default: 10)")
+    q.add_argument("--experience", type=lambda v: v if v == "same" else int(float(v)),
+                   help="robot-steps of training per run, or 'same' to give every method as many as the longest one "
+                        "(default: what each experiment says)")
+    q.add_argument("--samples", type=int, default=100, help="layouts each controller is tested on (default: 100)")
+    q.add_argument("--points", type=int, default=10, help="tests during each training, for the learning curves (default: 10)")
+    q.add_argument("--seed", type=int, default=1, help="random seed of the first run (default: 1)")
+    q.add_argument("--jobs", type=int, default=0, help="runs at the same time (default: one per core)")
+    q.add_argument("--title", default="", help="title of the report")
+    q.add_argument("--score-name", default="", help="what the fitness is called in the report, e.g. \"Items delivered\"")
+    q.add_argument("--set", dest="extra", action="append", default=[], metavar="ARGS", help="extra settings for every method")
+    q.set_defaults(fn=cmd_compare)
 
     w = sub.add_parser("web", help="open the web app to train and watch swarms in the browser")
     w.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets other computers in (default: only this one)")
