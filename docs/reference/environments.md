@@ -106,6 +106,40 @@ least `mindistance` from it, with a random heading. Use with `LightTypeSensor` a
 | `startspread` | 0 | With `startposition`, robots start at random within this distance of it |
 | `startorientation` | random | Fixed heading at the start, in degrees |
 
+### CollectiveTransportEnvironment
+
+A heavy round object, a target zone and the robots, all at random places. The object is a prey, so
+`PreySensor` senses it, and the target is a nest, so `NestSensor` does. The object only moves while
+enough robots touch it. The statistic `delivered` is 1 once its centre has been inside the target.
+`arena=1` adds walls. Use with `CollectiveTransportEvaluationFunction`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `robotsneeded` | 3 | Robots that must touch the object for it to move |
+| `objectradius` | 0.2 | Radius of the object |
+| `targetradius` | 0.4 | Radius of the target zone |
+| `mindistance` | 1.2 | The object starts at least this far from the target, if there is room |
+| `margin` | 0.3 | Keeps the target and the robots away from the edges. The object also gets room for a robot behind it. |
+
+### PredatorPreyEnvironment
+
+Some robots hunt the others. The first `predators` robots are the predators (team 1, red) and the
+rest the prey (team 2, blue). These prey are robots, not the items that `PreySensor` senses: use
+`TeamRobotSensor`. The statistic `caught` counts catches. Use with `HuntingEvaluationFunction` for
+the predators and `EvasionEvaluationFunction` for the prey.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `predators` | 3 | Number of predators. All other robots are prey. |
+| `catchers` | 1 | Predators that must be at a prey at once to catch it |
+| `catchdistance` | 0.03 | How close to touching the prey they must be |
+| `preybehaviour` | flee | `flee`: the prey run from predators by a fixed rule, whatever the controller says (robots with a `TwoWheelActuator` only). `controller`: the controller drives them. |
+| `fleerange` | 1.0 | With `flee`, how far away the prey notice a predator |
+| `preyspeed` | 1.0 | Speed of the prey, relative to the predators |
+| `respawn` | on | A caught prey reappears away from the predators. With 0 it is out for the rest of the sample. |
+| `mindistance` | 1.0 | The prey start, and reappear, at least this far from every predator, if there is room |
+| `margin` | 0.3 | Keeps the starting places away from the edges |
+
 ## 3D environments
 
 3D environments have a floor (z = 0), a ceiling, a cylindrical boundary and optional

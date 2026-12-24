@@ -61,6 +61,11 @@ Senses only one team's nest. `nest=self` (default) senses the robot's own team's
 
 Senses the other robots.
 
+### TeamRobotSensor
+
+Senses the robots of one team: `team=own` (default) for team mates, `team=other` for all the others.
+In a [`PredatorPreyEnvironment`](environments.md#predatorpreyenvironment) the teams are the predators and the prey.
+
 ### RobotRGBColorSensor
 
 Senses other robots and their body colour, with 5% noise. For each cone it gives the
@@ -190,6 +195,7 @@ The robot's own speed forward, to its left and upward, divided by `maxspeed` (1 
 | `InNestSensor` | 1 | 1 while the robot is inside a nest, else 0 |
 | `CompassSensor` | 1 | Heading, from 0 (facing +x) to 1 (a full turn) |
 | `PositionSensor` | 2 | x and y. Through the default network input they are scaled to 0 to 1 with the environment's `width` and `height`. |
+| `RobotHeadingSensor` | 2 | The forward and the leftward part of the average heading of the robots within `range` (default 1), seen from the robot, from −1 to 1. (1, 0): they face the same way as the robot. (0, 0): nobody around, or they face all ways. `noise` (default 0) is the standard deviation of the error in each heading, in degrees. |
 | `NearRobotSensor` | 1 | 1 while another robot is within `range` (default 1). With `turnoff=1` (default) it switches off for good the first time the robot loses contact. |
 | `DoubleParameterSensor` | 1 | A constant `value`, useful to tell the network which variant of a task it faces |
 

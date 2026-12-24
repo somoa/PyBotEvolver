@@ -18,8 +18,8 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 
 * Evolve controllers for swarms of ground robots (two-wheeled, Thymio II, e-puck2 or Kilobot) or flying
   robots in 3D, including the Crazyflie 2.1 with its flight dynamics.
-* Use the built-in tasks: foraging, going to a nest, aggregation, two-team foraging,
-  light poles, walled arenas, aerial foraging and 3D obstacle navigation.
+* Use the built-in tasks: foraging, going to a nest, aggregation, flocking, dispersion,
+  collective transport, predator-prey, two-team foraging, light poles, walled arenas, aerial foraging and 3D obstacle navigation.
 * Watch evolved controllers in an animated 2D or 3D replay, or save the replay as a GIF or MP4.
 * Measure how good a controller is on hundreds of new random environments (post-evaluation).
 * Train controllers with deep reinforcement learning (PPO, SAC... via Stable-Baselines3),
@@ -39,6 +39,7 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 | Understand the experiment file format | [Experiment files](experiment-files.md) |
 | Run, resume, replay and measure experiments | [Running experiments](running.md) |
 | Train and watch swarms in the browser, without programming | [Web app](web.md) |
+| Study flocking, dispersion, collective transport or predator-prey | [Swarm tasks](swarm-tasks.md) |
 | Use flying robots and 3D worlds | [3D worlds](3d.md) |
 | Train controllers with deep reinforcement learning, or give groups of robots different controllers | [Deep reinforcement learning](rl.md) |
 | Evolve better with CMA-ES, or evolve the shape of the network with NEAT | [CMA-ES and NEAT](cmaes-neat.md) |

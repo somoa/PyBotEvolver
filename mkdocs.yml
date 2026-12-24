@@ -13,6 +13,7 @@ nav:
       - Experiment files: experiment-files.md
       - Running experiments: running.md
       - Web app: web.md
+      - Swarm tasks: swarm-tasks.md
       - 3D worlds: 3d.md
       - Deep reinforcement learning: rl.md
       - CMA-ES and NEAT: cmaes-neat.md
