@@ -61,6 +61,12 @@
       <button id="layout" type="button">New layout</button>
       <label id="crowd-label">Robots in this trial <input id="crowd" type="number" min="1" max="40"></label>
     </div>
+    <div class="bar" id="failures">
+      <span>Halfway,</span>
+      <label><input id="stopped" type="number" min="0" max="40" value="0"> robots stop and</label>
+      <label><input id="blind" type="number" min="0" max="40" value="0"> lose their sensors</label>
+    </div>
+    <p id="failures-key" class="soft" hidden>A cross marks a robot that has stopped. A hollow robot has lost its sensors.</p>
     <section id="ideas-box"><h3>Things to try</h3><ul id="ideas"></ul></section>
   </section>
 

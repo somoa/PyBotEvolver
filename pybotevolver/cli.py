@@ -3,6 +3,7 @@
     pybotevolver evolve   experiment.conf [--set "--population +generations=200" ...]
     pybotevolver view     experiment.conf | output_folder [--generation N] [--save run.gif]
     pybotevolver posteval experiment.conf | output_folder [--samples 100]
+    pybotevolver failures experiment.conf | output_folder [--save failures.png]
     pybotevolver map      output_folder [--save map.png]
     pybotevolver network  output_folder [--save network.png]
     pybotevolver info     experiment.conf
@@ -89,10 +90,9 @@ def cmd_view(a):
         print(f"Saved {a.save}")
 
 
-def cmd_posteval(a):
-    from .experiment import post_evaluate
+def _controller_to_test(cfg, a):
+    """(genome, worker processes) for the commands that score one controller."""
     from .experiment import make_simulator
-    cfg = _resolve(a.config, a.extra)
     workers = a.workers
     if make_simulator(cfg, steps=1).controller.evolvable:
         genome = _genome(cfg, a.generation, a.cell)
@@ -101,9 +101,52 @@ def cmd_posteval(a):
     else:  # a controller with nothing to evolve, e.g. trained policies: run it as it is
         genome = np.zeros(0)
         workers = workers or 1
+    return genome, workers
+
+
+def cmd_posteval(a):
+    from .experiment import post_evaluate
+    cfg = _resolve(a.config, a.extra)
+    genome, workers = _controller_to_test(cfg, a)
     f = post_evaluate(cfg, genome, samples=a.samples, seed=a.seed, workers=workers)
     print(f"Post-evaluation over {a.samples} samples: mean {f.mean():.4f}  std {f.std():.4f}  "
           f"min {f.min():.4f}  max {f.max():.4f}")
+
+
+def cmd_failures(a):
+    from .experiment import failure_test, plot_failures
+    cfg = _resolve(a.config, a.extra)
+    genome, workers = _controller_to_test(cfg, a)
+    counts = None
+    if a.robots:
+        try:
+            counts = sorted({0, *(int(x) for x in a.robots.replace(",", ";").split(";") if x.strip())})
+        except ValueError:
+            raise SystemExit('--robots needs numbers of robots, such as "0;1;3"')
+        if counts[0] < 0:
+            raise SystemExit("--robots cannot be negative")
+    results = failure_test(cfg, genome, counts, samples=a.samples, seed=a.seed, workers=workers)
+    whole = results["robots"][0].mean()
+    print(f"Average fitness over the same {a.samples} trials, and how much of the undamaged swarm's is left:")
+    print(f"{'robots that fail':>16}  {'they stop':>17}  {'they lose sensors':>17}")
+    for k in results["robots"]:
+        cells = []
+        for r in results.values():
+            m = r[k].mean()
+            cells.append(f"{m:.4f}" + (f" ({m / whole:4.0%})" if whole > 0 else ""))
+        print(f"{k:>16}  {cells[0]:>17}  {cells[1]:>17}")
+    if a.no_plot:
+        return
+    import matplotlib
+    if a.save:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    ax = plot_failures(results)
+    if a.save:
+        ax.figure.savefig(a.save, dpi=150, bbox_inches="tight")
+        print(f"Saved {a.save}")
+    else:
+        plt.show()
 
 
 def cmd_map(a):
@@ -268,7 +311,7 @@ def cmd_web(a):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
-    if argv and argv[0] not in ("evolve", "view", "posteval", "map", "network", "info", "bench", "convert", "train-rl", "export",
+    if argv and argv[0] not in ("evolve", "view", "posteval", "failures", "map", "network", "info", "bench", "convert", "train-rl", "export",
                                  "web", "-h", "--help"):
         argv = ["evolve"] + argv
     p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
@@ -305,6 +348,18 @@ def main(argv=None):
     pe.add_argument("--seed", type=int, default=0)
     pe.add_argument("--workers", type=int, default=0)
     pe.set_defaults(fn=cmd_posteval)
+
+    fl = sub.add_parser("failures", help="test how well a swarm copes when robots or their sensors stop working")
+    common(fl)
+    fl.add_argument("--generation", type=int)
+    fl.add_argument("--cell", help='a cell of the behaviour map instead of the best, e.g. "3;7"')
+    fl.add_argument("--robots", help='numbers of failing robots to try, e.g. "0;1;3" (default: from none to all)')
+    fl.add_argument("--samples", type=int, default=100)
+    fl.add_argument("--seed", type=int, default=0)
+    fl.add_argument("--workers", type=int, default=0)
+    fl.add_argument("--save", help="save the picture (.png, .pdf...) instead of showing it")
+    fl.add_argument("--no-plot", action="store_true", help="only print")
+    fl.set_defaults(fn=cmd_failures)
 
     m = sub.add_parser("map", help="show the best controller found for each kind of behaviour")
     common(m)

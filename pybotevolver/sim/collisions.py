@@ -68,6 +68,7 @@ def handle_collisions(world: World, robot) -> None:
     if w.P > 0:
         enabled = w.prey_enabled
         # robot - prey
-        push_cross(w.robot_pos, w.prey_pos, r, w.prey_radius, active, enabled, w.prey_mass, rng, w.java_math)
+        push_cross(w.robot_pos, w.prey_pos, r, w.prey_radius, active, enabled, w.prey_mass, rng, w.java_math,
+                   w.robot_working)
         # prey - prey
         push_same(w.prey_pos, w.prey_radius, enabled, rng, w.java_math)

@@ -128,6 +128,10 @@ class Robot:
     def move(self) -> None:
         pass
 
+    def halt(self, mask: np.ndarray) -> None:
+        """Stop the robots in ``mask`` (worlds, robots): they have broken down."""
+        self.world.wheel[mask] = 0
+
     def update_actuators(self) -> None:
         self.move()
         for a in self.actuators:

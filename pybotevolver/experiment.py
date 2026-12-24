@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import os
-from typing import Optional, Sequence
+from typing import Dict, Optional, Sequence
 
 import numpy as np
 
-from .config import Config, load_config
+from .config import Args, Config, load_config
 from .registry import _ensure_loaded
 
 
@@ -118,7 +118,6 @@ def post_evaluate(config: Config, genome: np.ndarray, samples: int = 100, seed: 
                   workers: int = 0) -> np.ndarray:
     """Evaluate one genome on ``samples`` fresh environments; returns one fitness per sample."""
     _ensure_loaded()
-    from .config import Args
     from .evolution.executor import ParallelTaskExecutor
     ex = ParallelTaskExecutor(Args(f"workers={workers}") if workers else Args())
     seeds = np.random.default_rng(seed).integers(0, 2 ** 62, size=samples)
@@ -126,6 +125,64 @@ def post_evaluate(config: Config, genome: np.ndarray, samples: int = 100, seed: 
         return ex.evaluate(config, np.asarray(genome)[None, :], seeds, noise_seed=seed)[0]
     finally:
         ex.close()
+
+
+def with_failures(config: Config, **settings) -> Config:
+    """A copy of ``config`` with these ``--failures`` settings, such as ``robots=2`` or
+    ``sensors="40%"``. Settings that are not given stay as they were."""
+    cfg = config.copy()
+    args = cfg.get("--failures") or Args()
+    for k, v in settings.items():
+        args.set(k, v)
+    cfg["--failures"] = args
+    return cfg
+
+
+def failure_test(config: Config, genome: np.ndarray, counts: Optional[Sequence[int]] = None, samples: int = 100,
+                 seed: int = 0, workers: int = 0) -> Dict[str, Dict[int, np.ndarray]]:
+    """How the fitness falls as more robots fail. Returns ``{"robots": {0: scores, 1: scores...},
+    "sensors": {...}}``: the scores of the same ``samples`` trials when that many robots break down,
+    and when that many lose their sensors. ``counts`` defaults to none up to all of them.
+
+    The other settings of a ``--failures`` section (``start``, ``end``, ``among``, ``sensorids``) apply."""
+    _ensure_loaded()
+    from .evolution.executor import ParallelTaskExecutor
+    if counts is None:
+        n = make_simulator(config, steps=1).world.N
+        counts = np.unique(np.rint(np.linspace(0, n, min(n, 10) + 1)).astype(int)).tolist()
+    seeds = np.random.default_rng(seed).integers(0, 2 ** 62, size=samples)
+    ex = ParallelTaskExecutor(Args(f"workers={workers}") if workers else Args())
+
+    def scores(robots, sensors):
+        cfg = with_failures(config, robots=robots, sensors=sensors)
+        return ex.evaluate(cfg, np.asarray(genome)[None, :], seeds, noise_seed=seed)[0]
+    try:
+        none = scores(0, 0) if 0 in counts else None
+        return {"robots": {k: scores(k, 0) if k else none for k in counts},
+                "sensors": {k: scores(0, k) if k else none for k in counts}}
+    finally:
+        ex.close()
+
+
+def plot_failures(results: Dict[str, Dict[int, np.ndarray]], ax=None):
+    """Draw the result of :func:`failure_test`: average fitness and its standard error. Returns the axes."""
+    import matplotlib.pyplot as plt
+    if ax is None:
+        ax = plt.subplots(figsize=(6.5, 4))[1]
+    for key, label, colour, marker in (("robots", "robots stop", "#257de0", "o"),
+                                       ("sensors", "robots lose their sensors", "#f47230", "s")):
+        r = results[key]
+        ax.errorbar(list(r), [f.mean() for f in r.values()], [f.std() / len(f) ** 0.5 for f in r.values()],
+                    color=colour, marker=marker, ms=7, lw=2, capsize=3, label=label)
+    ax.set_xlabel("robots that fail")
+    ax.set_ylabel("average fitness")
+    ax.xaxis.get_major_locator().set_params(integer=True)
+    ax.set_ylim(bottom=min(0, ax.get_ylim()[0]))
+    ax.grid(axis="y", color="#e5e4df")
+    ax.set_axisbelow(True)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False)
+    return ax
 
 
 def load(path: str, extra: Optional[str] = None) -> Config:

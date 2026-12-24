@@ -10,6 +10,7 @@ pybotevolver evolve   EXPERIMENT [--output DIR] [--workers N] [--quiet]
 pybotevolver view     EXPERIMENT|FOLDER [--generation N] [--seed S] [--steps N]
                       [--speed K] [--interval MS] [--save FILE.gif|FILE.mp4] [--cell "C;R"]
 pybotevolver posteval EXPERIMENT|FOLDER [--samples N] [--seed S] [--generation N] [--workers N] [--cell "C;R"]
+pybotevolver failures EXPERIMENT|FOLDER [--robots "0;1;3"] [--samples N] [--save FILE.png] [--no-plot]
 pybotevolver map      FOLDER [--save FILE.png] [--solutions N] [--bins "A;B"] [--generation N] [--no-plot]
 pybotevolver network  FOLDER [--save FILE.png] [--generation N] [--cell "C;R"] [--no-plot]
 pybotevolver info     EXPERIMENT
@@ -110,6 +111,11 @@ printed during evolution comes from only a few samples and favours lucky genomes
 pybotevolver posteval runs/forage --samples 200
 pybotevolver posteval runs/forage --generation 50 --samples 200
 ```
+
+## failures
+
+Repeats the post-evaluation with more and more robots that stop, or lose their sensors, halfway. See
+[Robot failures](failures.md).
 
 ## map
 

@@ -42,6 +42,7 @@ class World:
         self.robot_pos = np.zeros((E, 0, 2))
         self.robot_ori = np.zeros((E, 0))
         self.robot_active = np.zeros((E, 0), dtype=bool)
+        self.robot_working = np.zeros((E, 0), dtype=bool)  # False once a robot has broken down (--failures)
         self.robot_radius = 0.05
         self.wheel = np.zeros((E, 0, 2))
         self.stop_timestep = np.zeros((E, 0), dtype=np.int64)
@@ -92,6 +93,7 @@ class World:
         self.robot_pos = np.zeros((E, n, 2))
         self.robot_ori = np.zeros((E, n))
         self.robot_active = np.ones((E, n), dtype=bool)
+        self.robot_working = np.ones((E, n), dtype=bool)
         self.wheel = np.zeros((E, n, 2))
         self.stop_timestep = np.zeros((E, n), dtype=np.int64)
         self.collided = np.zeros((E, n), dtype=bool)

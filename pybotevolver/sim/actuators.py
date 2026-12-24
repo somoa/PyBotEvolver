@@ -21,6 +21,9 @@ class Actuator:
     def apply(self) -> None:
         pass
 
+    def switch_off(self, robots: np.ndarray) -> None:
+        """Forget the commands of the robots (E, N) that have broken down. Called before ``apply``."""
+
     def number_extra_parameters(self) -> int:
         return 0
 
@@ -43,6 +46,9 @@ class TwoWheelActuator(Actuator):
         self.speed[..., 0] = (left - 0.5) * self.max_speed * 2.0
         self.speed[..., 1] = (right - 0.5) * self.max_speed * 2.0
 
+    def switch_off(self, robots) -> None:
+        self.speed[robots] = 0
+
     def apply(self) -> None:
         w = self.world
         two_wheel_apply(self.speed, w.wheel, float(self.max_speed), float(self.noise), w.robot_active)
@@ -58,6 +64,9 @@ class PreyPickerActuator(Actuator):
         self.stop_robot = not args.flag_is_false("stoprobot")
         self.status = np.zeros((world.E, world.N), dtype=np.int8)
         self.num_drops = np.zeros(world.E, dtype=np.int64)
+
+    def switch_off(self, robots) -> None:
+        self.status[robots] = OFF
 
     def apply(self) -> None:
         w = self.world
@@ -91,6 +100,9 @@ class RobotColorActuator(Actuator):
         super().__init__(world, robot, aid, args)
         self.color = np.zeros((world.E, world.N), dtype=np.int64)
 
+    def switch_off(self, robots) -> None:
+        self.color[robots] = self.BLACK
+
     def apply(self) -> None:
         self.world.body_color[:] = self.PALETTE[self.color]
 
@@ -104,6 +116,9 @@ class RobotRGBColorActuator(Actuator):
         if not any(self.control):
             raise ValueError(f"RobotRGBColorActuator: invalid mode {mode!r}")
         self.rgb = np.zeros((world.E, world.N, 3))
+
+    def switch_off(self, robots) -> None:
+        self.rgb[robots] = 0
 
     def apply(self) -> None:
         self.world.body_color[:] = self.rgb

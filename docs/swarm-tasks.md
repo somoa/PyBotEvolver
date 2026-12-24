@@ -34,6 +34,11 @@ swarm does and suggest experiments.
 All the fitness functions are described in the [reference](reference/evaluation.md). They also work as
 rewards for [deep reinforcement learning](rl.md).
 
+## When robots break down
+
+`pybotevolver failures runs/flocking` measures how much of its score a swarm keeps when some of its robots
+stop or go blind. See [Robot failures](failures.md).
+
 ## Predators and prey that both learn
 
 Evolution improves one genome with one fitness function, so it can train the predators against prey
