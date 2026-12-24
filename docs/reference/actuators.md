@@ -62,12 +62,15 @@ neuron per number. Nothing gives the numbers a meaning beforehand: training deci
 
 ## MultirotorActuator
 
-Flies a `MultirotorRobot` (alias `FlightActuator`). Network output: 3 neurons for
+Flies a `MultirotorRobot` or a `CrazyflieRobot` (alias `FlightActuator`). Network output: 3 neurons for
 forward speed, yaw rate and climb rate. 0.5 is "hold" for each.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `maxspeed` | 0.2 | Maximum forward or backward speed, m/s |
+| `maxspeed` | 0.2 (Crazyflie: 1) | Maximum forward or backward speed, m/s |
 | `maxturn` | 90 | Maximum yaw rate, degrees per second |
-| `maxclimb` | 0.1 | Maximum climb or descent rate, m/s |
+| `maxclimb` | 0.1 (Crazyflie: 1) | Maximum climb or descent rate, m/s |
 | `noise` | 0.05 | Multiplicative noise on each command |
+
+A `MultirotorRobot` moves at the commanded speeds at once. A `CrazyflieRobot` takes them as goals and
+needs time to reach them.

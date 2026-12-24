@@ -158,6 +158,63 @@ Each step it turns by its yaw rate, moves forward along its heading and climbs o
 descends by its climb rate. It has no inertia: commands take effect at the next step.
 See [3D worlds](../3d.md).
 
+## CrazyflieRobot
+
+A [Crazyflie 2.1](https://www.bitcraze.io/products/crazyflie-2-1-plus/) (aliases `Crazyflie`,
+`Crazyflie21Robot`), a 29 g quadcopter that fits in a hand. It needs a
+[3D environment](environments.md#3d-environments) and is flown with
+[`MultirotorActuator`](actuators.md#multirotoractuator), like `MultirotorRobot`.
+
+```text
+--robots
+    classname=CrazyflieRobot,
+    numberofrobots=3,
+    sensors=(
+        CrazyflieRangerSensor_1=(classname=CrazyflieRangerSensor, id=1),
+        CrazyflieVelocitySensor_2=(classname=CrazyflieVelocitySensor, id=2)
+    ),
+    actuators=(
+        MultirotorActuator_1=(classname=MultirotorActuator, id=1)
+    )
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `radius` | 0.07 | Body radius in metres, out to the propeller tips |
+| `mass` | 0.029 | Mass in kg, below 0.049. Add the weight of decks: the real robot carries up to 15 g. |
+| `downwash` | off | `downwash=1` lets robots push down those flying below them with the air from their rotors |
+
+Unlike `MultirotorRobot`, it has flight dynamics:
+
+* It is a rigid body with four motors, gravity, rotor drag and a motor lag of 0.072 s.
+* A copy of the firmware's flight controller flies it. The network asks for a forward speed, a yaw
+  rate and a climb rate, and the controller tilts the body (up to 20°) and sets the motors.
+* It takes about 0.5 s to reach 1 m/s, and about 25 cm to stop from there.
+* When it hits something it loses its speed in that direction, but it does not tumble or break.
+* After pushing down on the floor it needs about a second to take off again.
+
+The physics runs in steps of 2 ms inside each simulation step, which makes the robot slower to simulate
+than `MultirotorRobot` (about 4 times in `examples/crazyflie.conf`).
+
+With `downwash=1`, a robot flying below another loses thrust: about 35% at 13 cm, 16% at 30 cm and 7% at
+60 cm when it is straight below, and almost nothing once it is 13 cm to the side. It sinks 15 to 30 cm
+before its controller recovers, and off centre it is also tilted. The jet's shape and the loss are fitted
+to [measurements with Crazyflies](https://arxiv.org/abs/2507.09463). The pushes of several robots are
+added up, the jet reaches the lower robot at once and is not bent by the upper robot's motion, and the
+upper robot feels nothing. Turn it on for swarms that fly above each other.
+
+Its own sensors are [`CrazyflieRangerSensor` and `CrazyflieVelocitySensor`](sensors.md#crazyflie-sensors).
+The flight controller knows the robot's exact speed and attitude; the real robot has to estimate them,
+which needs a Flow deck or a positioning system. Also not modelled: the battery running down and the extra
+lift near the floor. A carried prey weighs nothing.
+
+Mass, arm length, thrust and controller gains come from the
+[Crazyflie firmware](https://github.com/bitcraze/crazyflie-firmware), the inertia from
+[Luis and Le Ny](https://arxiv.org/abs/1608.05786), the motor lag from
+[Eschmann et al.](https://arxiv.org/abs/2404.07837) and the drag from
+[gym-pybullet-drones](https://github.com/utiasDSL/gym-pybullet-drones). The inertia and the drag were
+measured on the older Crazyflie 2.0. See `examples/crazyflie.conf`.
+
 ## Collisions
 
 Robots are pushed apart when their bodies overlap, and also pushed out of walls, and in 3D
