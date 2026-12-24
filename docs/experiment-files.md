@@ -15,6 +15,7 @@ mean exactly the same thing: the JBotEvolver `.conf` format and YAML (or JSON).
 | `--evolution` | no | The evolution driver (`GenerationalEvolution`) | [Evolution](reference/evolution.md) |
 | `--executor` | no | Run evaluations on one core or all cores | [Evolution](reference/evolution.md) |
 | `--simulator` | no | `timedelta` (seconds per step, default 0.1) and `javamath` | below |
+| `--variation` | no | Small random flaws in every robot, to prepare controllers for the real world | [Real robots](real-robots.md#train-for-the-real-world) |
 | `--output` | no | Folder where results are saved | [Running experiments](running.md) |
 | `--random-seed` | no | Master seed (default 1). Same seed and same file give the same run. | |
 

@@ -412,6 +412,8 @@ class CrazyflieVelocitySensor(Sensor):
     """The robot's own speed forward, to its left and upward, divided by ``maxspeed`` (1 m/s) and
     kept between -1 and 1. The real robot estimates it with the Flow deck or a positioning system."""
 
+    limits = (-1.0, 1.0)
+
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
         _need_crazyflie(self, robot)

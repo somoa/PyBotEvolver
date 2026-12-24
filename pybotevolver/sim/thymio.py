@@ -151,6 +151,7 @@ class ThymioGroundSensor(Sensor):
     """The two ground sensors under the front of a Thymio II (left, right): 1 over a nest, else 0."""
 
     PLACES = np.array([(0.072, 0.0115), (0.072, -0.0115)]) - (AXLE_OFFSET, 0.0)
+    on_off = True
 
     def __init__(self, world: World, robot, sid: int, args: Args):
         super().__init__(world, robot, sid, args)

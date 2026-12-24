@@ -24,6 +24,8 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 * Measure how good a controller is on hundreds of new random environments (post-evaluation).
 * Train controllers with deep reinforcement learning (PPO, SAC... via Stable-Baselines3),
   including heterogeneous swarms where groups of robots learn different controllers.
+* Export a trained controller to a real Thymio II or e-puck2, and train it with small random flaws
+  so that it copes with the real world.
 * Add your own sensors, actuators, environments and fitness functions in a few lines of Python.
 
 ## How this manual is organised
@@ -37,6 +39,7 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 | Train and watch swarms in the browser, without programming | [Web app](web.md) |
 | Use flying robots and 3D worlds | [3D worlds](3d.md) |
 | Train controllers with deep reinforcement learning, or give groups of robots different controllers | [Deep reinforcement learning](rl.md) |
+| Run a trained controller on a real Thymio II or e-puck2 | [Real robots](real-robots.md) |
 | Script experiments from Python or a notebook | [Python API](python-api.md) |
 | Move an existing JBotEvolver experiment over | [Coming from JBotEvolver](jbotevolver.md) |
 | Write a new sensor, environment or fitness function | [Extending the simulator](extending.md) |

@@ -11,6 +11,7 @@ from ..registry import lookup, load_plugins, _ensure_loaded
 from .collisions import handle_collisions
 from .kernels import seed_kernels
 from .robots import create_robot
+from .variation import Variation
 from .world import World
 
 
@@ -44,6 +45,8 @@ class Simulator:
         if steps is not None:
             self.world.steps = int(steps)
         self.robot = create_robot(self.world, config["--robots"])
+        variation = config.get("--variation")
+        self.variation = Variation(self.world, self.robot, variation) if variation is not None else None
         self.controller = create_controller(self.world, self.robot, config.get("--controllers"))
         self.environment.robot = self.robot
         self.environment.setup()
@@ -71,6 +74,8 @@ class Simulator:
     def sense(self) -> None:
         """First part of a step: update every sensor reading."""
         self.robot.update_sensors()
+        if self.variation is not None:
+            self.variation.after_sensing()
 
     def act(self) -> None:
         """Second part of a step, after the controller has chosen its outputs: apply the
@@ -81,6 +86,8 @@ class Simulator:
         """
         w = self.world
         self.robot.update_actuators()
+        if self.variation is not None:
+            self.variation.after_acting()
         w.sync_carried_prey()
         self.environment.update()
         if w.dims == 3:
