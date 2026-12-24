@@ -15,7 +15,7 @@ import datetime
 import glob
 import os
 import re
-from typing import Optional
+from typing import List, Optional, Tuple
 
 from ..config import Config
 
@@ -81,10 +81,14 @@ class DiskStorage:
 
 
 def latest_population(folder: str) -> Optional[str]:
-    files = glob.glob(os.path.join(folder, "populations", "population*.npz"))
-    if not files:
-        return None
-    return max(files, key=lambda p: int(re.findall(r"population(\d+)", os.path.basename(p))[0]))
+    files = population_files(os.path.join(folder, "populations"))
+    return files[-1][1] if files else None
+
+
+def population_files(folder: str) -> List[Tuple[int, str]]:
+    """(generation, path) of every population saved in a ``populations`` folder, in order."""
+    files = glob.glob(os.path.join(folder, "population*.npz"))
+    return sorted((int(re.findall(r"population(\d+)", os.path.basename(p))[0]), p) for p in files)
 
 
 def resolve_population_path(load: str, config_source: Optional[str]) -> str:

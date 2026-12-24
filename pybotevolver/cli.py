@@ -3,6 +3,8 @@
     pybotevolver evolve   experiment.conf [--set "--population +generations=200" ...]
     pybotevolver view     experiment.conf | output_folder [--generation N] [--save run.gif]
     pybotevolver posteval experiment.conf | output_folder [--samples 100]
+    pybotevolver map      output_folder [--save map.png]
+    pybotevolver network  output_folder [--save network.png]
     pybotevolver info     experiment.conf
     pybotevolver bench    experiment.conf [--worlds 200]
     pybotevolver convert  experiment.conf experiment.yaml
@@ -50,8 +52,14 @@ def cmd_evolve(a):
     print(f"Done in {time.time() - t:.1f}s. Best fitness {pop.best_fitness:.4f}")
 
 
-def _genome(cfg, generation):
-    from .experiment import best_genome
+def _genome(cfg, generation, cell=None):
+    from .experiment import best_genome, behaviour_map
+    if cell is not None:
+        from .evolution.diversity import split_list
+        try:
+            return behaviour_map(cfg, generation).genome([int(x) for x in split_list(cell)])
+        except (LookupError, ValueError, FileNotFoundError) as e:
+            raise SystemExit(str(e))
     g = best_genome(cfg, generation)
     if g is None:
         fixed = cfg.get("--controllers").floats("weights") if cfg.get("--controllers") is not None else None
@@ -68,7 +76,7 @@ def cmd_view(a):
     cfg = _resolve(a.config, a.extra)
     sim = make_simulator(cfg, seeds=[a.seed if a.seed is not None else cfg.random_seed], steps=a.steps)
     if sim.controller.evolvable:
-        genome = _genome(cfg, a.generation)
+        genome = _genome(cfg, a.generation, a.cell)
         if genome is None:
             genome = np.random.default_rng(0).standard_normal(sim.genome_length) * 2
         sim.set_genomes(genome[None, :])
@@ -87,7 +95,7 @@ def cmd_posteval(a):
     cfg = _resolve(a.config, a.extra)
     workers = a.workers
     if make_simulator(cfg, steps=1).controller.evolvable:
-        genome = _genome(cfg, a.generation)
+        genome = _genome(cfg, a.generation, a.cell)
         if genome is None:
             raise SystemExit("No genome to post-evaluate")
     else:  # a controller with nothing to evolve, e.g. trained policies: run it as it is
@@ -96,6 +104,68 @@ def cmd_posteval(a):
     f = post_evaluate(cfg, genome, samples=a.samples, seed=a.seed, workers=workers)
     print(f"Post-evaluation over {a.samples} samples: mean {f.mean():.4f}  std {f.std():.4f}  "
           f"min {f.min():.4f}  max {f.max():.4f}")
+
+
+def cmd_map(a):
+    from .experiment import behaviour_map
+    cfg = _resolve(a.config, a.extra)
+    try:
+        m = behaviour_map(cfg, a.generation, a.bins)
+    except (ValueError, FileNotFoundError) as e:
+        raise SystemExit(str(e))
+    cells = m.solutions(a.solutions)
+    print(f"{int(m.filled.sum())} of {m.fitness.size} cells filled ({m.coverage:.0%}). "
+          f"Best fitness {m.fitness[m.cells()[0]]:.4f}, sum over the map {m.qd_score:.4f}")
+    print("Good solutions that behave differently:")
+    for k, c in enumerate(cells):
+        how = "  ".join(f"{n} {v:.2f}" for n, v in zip(m.names, m.behaviours[c]))
+        print(f'  {k + 1}. --cell "{";".join(map(str, c))}"  fitness {m.fitness[c]:.4f}  {how}')
+    if a.no_plot:
+        return
+    import matplotlib
+    if a.save:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    ax = m.plot(mark=cells)
+    ax.set_title("Best fitness for each behaviour")
+    if a.save:
+        ax.figure.savefig(a.save, dpi=150, bbox_inches="tight")
+        print(f"Saved {a.save}")
+    else:
+        plt.show()
+
+
+def cmd_network(a):
+    from .experiment import evolved_networks
+    cfg = _resolve(a.config, a.extra)
+    genome = _genome(cfg, a.generation, a.cell)
+    if genome is None:
+        raise SystemExit("No evolved population found")
+    try:
+        graphs = evolved_networks(cfg, genome)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    for g in graphs:
+        print(f"{'Network' if len(graphs) == 1 else 'Network of group ' + g.name}: {g.hidden} hidden neurons, {len(g.links)} connections")
+        for s, t, w, remembers in g.links:
+            print(f"  {g.neurons[s][1]} -> {g.neurons[t][1]}  {w:.2f}{'  (previous step)' if remembers else ''}")
+    if a.no_plot:
+        return
+    import matplotlib
+    if a.save:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    inputs = sum(n[2] == 0 for n in graphs[0].neurons)
+    fig, axes = plt.subplots(1, len(graphs), figsize=(7 * len(graphs), 0.8 + 0.42 * max(6, inputs)), squeeze=False)
+    for ax, g in zip(axes[0], graphs):
+        g.plot(ax)
+        if len(graphs) > 1:
+            ax.set_title(g.name)
+    if a.save:
+        fig.savefig(a.save, dpi=150, bbox_inches="tight")
+        print(f"Saved {a.save}")
+    else:
+        plt.show()
 
 
 def cmd_info(a):
@@ -198,8 +268,8 @@ def cmd_web(a):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
-    if argv and argv[0] not in ("evolve", "view", "posteval", "info", "bench", "convert", "train-rl", "export", "web",
-                                 "-h", "--help"):
+    if argv and argv[0] not in ("evolve", "view", "posteval", "map", "network", "info", "bench", "convert", "train-rl", "export",
+                                 "web", "-h", "--help"):
         argv = ["evolve"] + argv
     p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -219,6 +289,7 @@ def main(argv=None):
     v = sub.add_parser("view", help="replay the best individual")
     common(v)
     v.add_argument("--generation", type=int)
+    v.add_argument("--cell", help='a cell of the behaviour map instead of the best, e.g. "3;7"')
     v.add_argument("--seed", type=int)
     v.add_argument("--steps", type=int)
     v.add_argument("--interval", type=int, default=30, help="ms per frame")
@@ -229,10 +300,28 @@ def main(argv=None):
     pe = sub.add_parser("posteval", help="evaluate the best individual on many samples")
     common(pe)
     pe.add_argument("--generation", type=int)
+    pe.add_argument("--cell", help='a cell of the behaviour map instead of the best, e.g. "3;7"')
     pe.add_argument("--samples", type=int, default=100)
     pe.add_argument("--seed", type=int, default=0)
     pe.add_argument("--workers", type=int, default=0)
     pe.set_defaults(fn=cmd_posteval)
+
+    m = sub.add_parser("map", help="show the best controller found for each kind of behaviour")
+    common(m)
+    m.add_argument("--generation", type=int)
+    m.add_argument("--bins", help='parts per behaviour value, e.g. "10;5" (not for MAP-Elites runs, which fix them)')
+    m.add_argument("--solutions", type=int, default=4, help="how many different solutions to list")
+    m.add_argument("--save", help="save the picture (.png, .pdf...) instead of showing it")
+    m.add_argument("--no-plot", action="store_true", help="only print")
+    m.set_defaults(fn=cmd_map)
+
+    n = sub.add_parser("network", help="show the neurons and connections of a network evolved with NEAT")
+    common(n)
+    n.add_argument("--generation", type=int)
+    n.add_argument("--cell", help='a cell of the behaviour map instead of the best, e.g. "3;7"')
+    n.add_argument("--save", help="save the picture (.png, .pdf...) instead of showing it")
+    n.add_argument("--no-plot", action="store_true", help="only print")
+    n.set_defaults(fn=cmd_network)
 
     i = sub.add_parser("info", help="show sensors, actuators and genome length")
     common(i)

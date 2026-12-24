@@ -50,6 +50,16 @@ A classic genetic algorithm: tournament selection, uniform crossover and gaussia
 | `crossoverrate` | 0.5 | Probability that a child mixes two parents |
 | `mutationsigma` | 1.0 | Standard deviation of mutations |
 
+### CMAESPopulation, NEATPopulation
+
+CMA-ES learns how to mutate, and NEAT evolves the shape of the network too. See
+[CMA-ES and NEAT](../cmaes-neat.md).
+
+### NoveltySearchPopulation, MapElitesPopulation
+
+Reward different behaviours as well as high scores, and need a `--behaviour` section. See
+[Novelty search and MAP-Elites](../diversity.md).
+
 ## Evolution (`--evolution`)
 
 `GenerationalEvolution` (the default, alias `SingleSampleGenerationalEvolution`)

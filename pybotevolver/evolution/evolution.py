@@ -9,15 +9,19 @@ import numpy as np
 
 from ..config import Args, Config
 from ..registry import register, lookup
+from .behaviour import behaviour_args, behaviour_names
 from .executor import TaskExecutor, create_executor
 from .population import Population, create_population
 from .storage import DiskStorage, resolve_population_path
 
 
-def genome_length(config: Config) -> int:
+def _controller(config: Config):
     from ..sim.simulator import Simulator
-    sim = Simulator(config, [config.random_seed], steps=1)
-    return sim.genome_length
+    return Simulator(config, [config.random_seed], steps=1).controller
+
+
+def genome_length(config: Config) -> int:
+    return _controller(config).genome_length
 
 
 class Evolution:
@@ -41,7 +45,8 @@ class GenerationalEvolution(Evolution):
     def __init__(self, config, executor=None, args=None, quiet=False):
         super().__init__(config, executor, args, quiet)
         pop_args = config.get("--population") or Args("classname=MuLambdaPopulation")
-        self.genome_length = genome_length(config)
+        controller = _controller(config)
+        self.genome_length = controller.genome_length
         pop_args.set("genomelength", self.genome_length)
         self.resumed = False
         if "load" in pop_args:
@@ -51,6 +56,13 @@ class GenerationalEvolution(Evolution):
         else:
             self.population = create_population(pop_args, self.genome_length)
             self.population.generation_seed = config.random_seed
+        self.population.prepare(controller)
+        self.uses_behaviour = behaviour_args(config) is not None
+        if self.uses_behaviour:
+            self.population.behaviour_names = behaviour_names(config)
+        elif self.population.uses_behaviour:
+            raise ValueError(f"{type(self.population).__name__} needs to know what makes two behaviours different. Add a "
+                             "section such as: --behaviour classname=SwarmBehaviour, features=speed;spread")
         output = config.value("--output")
         self.storage = DiskStorage(output, config) if output else None
         self.env_steps = config["--environment"].int("steps", 100)
@@ -63,7 +75,12 @@ class GenerationalEvolution(Evolution):
         pop = self.population
         seeds = pop.sample_seeds()
         steps = pop.steps_per_sample(self.env_steps)
-        fit = self.executor.evaluate(self.config, pop.genomes, seeds, noise_seed=pop.generation_seed, steps=steps)
+        run = dict(noise_seed=pop.generation_seed, steps=steps)
+        if self.uses_behaviour:
+            fit, how = self.executor.evaluate(self.config, pop.genomes, seeds, behaviour=True, **run)
+            pop.behaviours = how.mean(axis=1)
+        else:
+            fit = self.executor.evaluate(self.config, pop.genomes, seeds, **run)
         pop.set_fitness(fit.mean(axis=1))
 
     def run(self, on_generation: Optional[Callable[[Population], None]] = None) -> Population:
@@ -78,8 +95,9 @@ class GenerationalEvolution(Evolution):
             while not pop.evolution_done() and not self._stop:
                 t0 = time.time()
                 self.evaluate_population()
+                note = pop.describe() and pop.describe() + "\t"
                 self.log(f"Generation {pop.generation}\tHighest: {pop.highest:.4f}\tAverage: {pop.average:.4f}"
-                         f"\tLowest: {pop.lowest:.4f}\t({time.time() - t0:.2f}s)")
+                         f"\tLowest: {pop.lowest:.4f}\t{note}({time.time() - t0:.2f}s)")
                 if self.storage:
                     self.storage.save_population(pop)
                 if on_generation:

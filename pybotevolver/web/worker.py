@@ -50,10 +50,12 @@ def train_evolution(cfg, progress: Progress) -> None:
     from ..evolution.evolution import create_evolution
     evo = create_evolution(cfg, quiet=True)
     robots = cfg["--robots"].int("numberofrobots")
-    per_generation = evo.population.size * evo.population.samples * evo.env_steps * robots
+    per_network = evo.population.samples * evo.env_steps * robots
+    tested = [0]
 
     def on_generation(pop):
-        progress.row(pop.generation, (pop.generation + 1) * per_generation, pop.highest, pop.average, pop.highest)
+        tested[0] += len(pop.genomes)  # MAP-Elites does not test the same number every time
+        progress.row(pop.generation, tested[0] * per_network, pop.highest, pop.average, pop.highest)
         if progress.should_stop():
             evo.stop()
 

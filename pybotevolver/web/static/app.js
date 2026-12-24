@@ -49,6 +49,7 @@ const details = new Map();              // run id -> {rows, ...} of the runs on 
 const slots = new Map();                // run id -> colour, fixed while the run is on the chart
 let open = null;                        // id of the run being watched, or null for untrained robots
 let moment = null, follow = true;       // checkpoint being watched; follow = jump to new ones
+let cell = null;                        // [column, row] of the behaviour map being watched, or null for the best
 let seed = 1, crowd = null, axis = 'x', wanted = 0;
 const tests = [];
 
@@ -60,6 +61,8 @@ const methodOf = id => catalogue.methods.find(m => m.id === id);
 const format = (v, task) => v.toFixed(taskOf(task).score_max ? 2 : 1);
 const momentName = (run, row) => run.method === 'evolution' ? `generation ${row.k + 1}` : `${compact(row.x)} steps`;
 const runName = r => `${r.number}. ${r.name}`;
+// some settings only matter with certain values of others
+const applies = (p, values) => Object.entries(p.when || {}).every(([k, allowed]) => allowed.includes(values[k]));
 const defaults = params => Object.fromEntries(params.map(p => [p.key, p.default]));
 
 // ---------------------------------------------------------------- setup form
@@ -71,7 +74,7 @@ function control(p, values, changed) {
     onclick: () => { help.hidden = !help.hidden; why.setAttribute('aria-expanded', String(!help.hidden)); },
   }, '?');
   const label = h('label', { htmlFor: id }, p.label);
-  const set = v => { values[p.key] = v; changed(); };
+  const set = v => { const old = values[p.key]; values[p.key] = v; changed(old); };
   if (p.type === 'switch') {
     return h('div', { class: 'setting' }, h('div', { class: 'top' }, label, why, h('input', { id, type: 'checkbox', checked: value, onchange: e => set(e.target.checked) })), help);
   }
@@ -93,7 +96,7 @@ function control(p, values, changed) {
 
 const unfolded = new Set();            // which "More settings" the visitor has opened
 function controls(box, params, values, changed) {
-  const make = p => control(p, values, () => changed(p)), more = params.filter(p => p.more);
+  const make = p => control(p, values, old => changed(p, old)), more = params.filter(p => p.more);
   const fold = more.length && h('details', { class: 'more', open: unfolded.has(box), ontoggle: e => unfolded[e.target.open ? 'add' : 'delete'](box) },
     h('summary', {}, 'More settings'), ...more.map(make));
   $(box).replaceChildren(...params.filter(p => !p.more).map(make), ...(fold ? [fold] : []));
@@ -130,7 +133,15 @@ function drawForm() {
     get: (_, k) => (k in setup.shared ? setup.shared : setup.training)[k],
     set: (_, k, v) => { (k in setup.shared ? setup.shared : setup.training)[k] = v; return true; },
   });
-  controls('training', [...m.params, ...catalogue.shared], values, p => { if (p.key === 'controllers') worldChanged(); });
+  const all = [...m.params, ...catalogue.shared];
+  controls('training', all.filter(p => applies(p, values)), values, (p, old) => {
+    if (p.suits) {                         // settings that suit this choice, unless the visitor has changed them
+      const usual = (choice, q) => p.suits[choice]?.[q.key] ?? q.default;
+      for (const q of all) if (q !== p && values[q.key] === usual(old, q)) values[q.key] = usual(values[p.key], q);
+    }
+    if (p.key === 'controllers') worldChanged();
+    if (all.some(q => q.when && p.key in q.when)) { drawForm(); $(`set-${p.key}`).focus(); }
+  });
 }
 const refocus = name => document.querySelector(`input[name=${name}]:checked`).focus();
 
@@ -162,7 +173,7 @@ async function load(keepTime = false) {     // fetch and show what should be on 
   let data;
   try {
     data = open
-      ? await api(`runs/${open}/replay?checkpoint=${moment}&seed=${seed}${crowd ? `&robots=${crowd}` : ''}`)
+      ? await api(`runs/${open}/replay?checkpoint=${moment}&seed=${seed}${crowd ? `&robots=${crowd}` : ''}${cell ? `&cell=${cell}` : ''}`)
       : await api('preview', 'POST', { setup, seed });
   } catch (e) { if (ticket === wanted) throw e; return; }
   if (ticket !== wanted) return;            // something newer was asked for meanwhile
@@ -192,7 +203,7 @@ function describeStage() {
     return;
   }
   const latest = run.rows.at(-1).k === moment;
-  $('watching-detail').textContent = `Controller after ${momentName(run, row)}${latest && run.state === 'running' ? ', still training' : ''}`;
+  $('watching-detail').textContent = `${cell ? `Network that was ${cellName(run.task)}, from the map` : 'Controller'} after ${momentName(run, row)}${latest && run.state === 'running' ? ', still training' : ''}`;
   $('moment').max = run.rows.length - 1;
   $('moment').value = run.rows.indexOf(row);
   $('moment-label').textContent = run.method === 'evolution' ? 'Generation' : 'Training';
@@ -218,9 +229,9 @@ $('crowd').onchange = guard(e => {
 let slide;
 $('moment').oninput = e => watch(details.get(open).rows[+e.target.value].k, false);
 $('latest').onclick = () => watch(details.get(open).rows.at(-1).k, true);
-function watch(k, keepFollowing) {
-  moment = k; follow = keepFollowing;
-  describeStage(); drawChart();
+function watch(k, keepFollowing, square = null) {
+  moment = k; follow = keepFollowing && !square; cell = square;
+  describeStage(); drawChart(); drawMap(); drawNet();
   clearTimeout(slide);
   slide = setTimeout(guard(() => load(true)), 120);
 }
@@ -236,7 +247,7 @@ arena.onframe = () => {
 };
 arena.onend = () => {                       // between two plays, move on to what was learned meanwhile
   const run = open && details.get(open);
-  if (run && follow && run.rows.length && run.rows.at(-1).k !== moment) { moment = run.rows.at(-1).k; drawChart(); guard(load)(); }
+  if (run && follow && run.rows.length && run.rows.at(-1).k !== moment) { moment = run.rows.at(-1).k; drawChart(); drawMap(); drawNet(); guard(load)(); }
 };
 
 // ---------------------------------------------------------------- inside a robot
@@ -285,7 +296,7 @@ function changes(r) {                     // what makes this run different from 
   for (const [params, values] of [[t.params[r.setup.robot], r.setup.world], [m.params, r.setup.training], [catalogue.shared, r.setup.shared]])
     for (const p of params) {
       const v = values[p.key];
-      if (v === p.default) continue;
+      if (v === p.default || !applies(p, values)) continue;
       const shown = p.type === 'switch' ? (v ? 'on' : 'off') : p.type === 'choice' ? p.options.find(o => o.value === v).label : p.unit === 'thousand steps' ? compact(v * 1000) : `${v}${p.unit ? ' ' + p.unit : ''}`;
       out.push(`${p.label.toLowerCase()}: ${shown.toLowerCase()}`);
     }
@@ -360,17 +371,17 @@ async function openRun(id) {
     if (slots.size >= 3) slots.delete([...slots.keys()].at(-1));
     if (!slots.has(id)) slots.set(id, freeSlot());
   }
-  open = id; crowd = null; follow = true; moment = r.last ? r.last.k : null;
+  open = id; crowd = null; cell = null; follow = true; moment = r.last ? r.last.k : null;
   history.replaceState(null, '', '#run=' + id);
   memory[worldKey()] = setup.world; memory['training-' + setup.method] = setup.training;
   Object.assign(setup, structuredClone(r.setup));       // so that "change one thing and train again" is easy
-  drawForm(); showIdeas(); drawRuns(); drawChart(); describeStage();
+  drawForm(); showIdeas(); drawRuns(); drawChart(); drawMap(); drawNet(); describeStage();
   await load();
 }
 function leaveRun() {
-  open = null; moment = null; crowd = null; slots.clear();
+  open = null; moment = null; crowd = null; cell = null; slots.clear();
   history.replaceState(null, '', location.pathname);
-  drawRuns(); drawChart(); describeStage();
+  drawRuns(); drawChart(); drawMap(); drawNet(); describeStage();
 }
 async function compare(id) {
   if (slots.has(id)) slots.delete(id);
@@ -390,6 +401,8 @@ function drawChart() {
   });
   $('curve-note').textContent = !run || !run.rows.length ? '' : shown.length > 1
     ? 'Evolution shows its best network, deep RL the average while exploring. For a fair comparison, use the test below.'
+    : run.setup.training.selection === 'cma' ? 'The line is the best network of each generation. The shade reaches down to the average, which stays low while CMA-ES tries big changes.'
+    : run.setup.training.selection === 'map' ? 'The line is the best network in the behaviour map. The shade reaches down to the average of the map. Both can drop when the whole map is tested again on new layouts.'
     : run.method === 'evolution' ? 'The line is the best network of each generation. The shade reaches down to the population average.'
       : 'The line is the average score while exploring. The shade spans the worst and best arena.';
   $('numbers').hidden = !run || !run.rows.length;
@@ -403,15 +416,85 @@ function drawNumbers(run) {
 }
 $('numbers').ontoggle = drawChart;
 
+// ---------------------------------------------------------------- behaviour map
+const maps = new Map();                    // "run/checkpoint" -> map, or null when the run has none
+const level = (trait, i, n) => (i + 0.5) / n < 1 / 3 ? trait.low : (i + 0.5) / n > 2 / 3 ? trait.high : `medium ${trait.label}`;
+const cellName = (task, c = cell, n = 10) => taskOf(task).traits.map((t, d) => level(t, c[d], n)).join(' and ');
+async function drawMap() {
+  const run = open && details.get(open), key = `${open}/${moment}`;
+  if (!run || run.method !== 'evolution' || moment === null) { $('map-box').hidden = true; return; }
+  if (!maps.has(key)) {
+    let m = null;
+    try { m = await api(`runs/${open}/map?checkpoint=${moment}`); } catch (e) { if (e.status !== 404) return; }
+    maps.set(key, m);
+    if (key !== `${open}/${moment}`) return;       // something newer was asked for meanwhile
+  }
+  const m = maps.get(key);
+  $('map-box').hidden = !m;
+  if (!m) return;
+  const [across, up] = taskOf(run.task).traits, [nx, ny] = m.bins, scores = m.cells.map(c => c[2]);
+  const top = taskOf(run.task).score_max ?? Math.max(...scores, 1), at = new Map(m.cells.map(c => [`${c[0]},${c[1]}`, c[2]]));
+  const squares = [];
+  for (let y = ny - 1; y >= 0; y--) for (let x = 0; x < nx; x++) {
+    const score = at.get(`${x},${y}`);
+    if (score === undefined) { squares.push(h('span')); continue; }
+    const name = `Score ${format(score, run.task)}: ${cellName(run.task, [x, y], nx)}`;
+    squares.push(h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': String(!!cell && cell[0] === x && cell[1] === y),
+      'data-key': `m${x},${y}`, style: `--fill:${Math.round(12 + 88 * Math.min(1, Math.max(0, score / top)))}%`, onclick: () => watch(moment, false, [x, y]) }));
+  }
+  const focus = document.activeElement?.closest('#map') && document.activeElement.dataset.key;
+  $('map').replaceChildren(
+    h('div', { class: 'up' }, h('span', {}, up.low), h('b', {}, up.label), h('span', {}, up.high)),
+    h('div', { class: 'cells', style: `grid-template-columns:repeat(${nx},minmax(0,1fr))` }, ...squares),
+    h('div', { class: 'across' }, h('span', {}, across.low), h('b', {}, across.label), h('span', {}, across.high)));
+  if (focus) $('map').querySelector(`[data-key="${focus}"]`)?.focus();
+  $('map-best').disabled = !cell;
+  $('map-note').textContent = `${scores.length} of ${nx * ny} behaviours found by ${momentName(run, run.rows.find(r => r.k === moment))}, with scores from ${format(Math.min(...scores), run.task)} to ${format(Math.max(...scores), run.task)}.`;
+}
+// ---------------------------------------------------------------- evolved network
+const nets = new Map();                    // "run/checkpoint/cell" -> networks
+const svg = (tag, props, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) e.setAttribute(k, v); e.append(...kids); return e; };
+async function drawNet() {
+  const run = open && details.get(open), key = `${open}/${moment}/${cell}`;
+  if (!run || run.setup.training.selection !== 'neat' || moment === null) { $('net-box').hidden = true; return; }
+  if (!nets.has(key)) {
+    let n;
+    try { n = await api(`runs/${open}/network?checkpoint=${moment}${cell ? `&cell=${cell}` : ''}`); } catch { return; }
+    nets.set(key, n.networks);
+    if (key !== `${open}/${moment}/${cell}`) return;   // something newer was asked for meanwhile
+  }
+  const found = nets.get(key), two = found.length > 1;
+  $('net-box').hidden = false;
+  $('net').replaceChildren(...found.flatMap((n, i) => [two && h('h3', {}, `Controller ${i + 1}`), drawing(n)]).filter(Boolean));
+  $('net-note').textContent = found.map((n, i) => `${two ? `Controller ${i + 1}: ` : ''}${n.hidden} hidden neuron${n.hidden === 1 ? '' : 's'} and ${n.links.length} connections.`).join(' ');
+}
+function drawing(n) {
+  const rows = Math.max(...['input', 'output'].map(k => n.neurons.filter(x => x[0] === k).length)) + 1;
+  const H = Math.max(170, rows * 17), W = 400, left = 128, right = 74, at = n.neurons.map(([, , x, y]) => [left + x * (W - left - right), 8 + (1 - y) * (H - 16)]);
+  const lines = n.links.map(([a, b, w, back]) => {
+    const [x1, y1] = at[a], [x2, y2] = at[b], bend = back ? 0.22 : 0;
+    const d = a === b ? `M${x1 - 3} ${y1 - 4}c-14 -20 20 -20 6 0` : `M${x1} ${y1}Q${(x1 + x2) / 2 + (y2 - y1) * bend} ${(y1 + y2) / 2 - (x2 - x1) * bend} ${x2} ${y2}`;
+    return svg('path', { d, class: w > 0 ? 'more' : 'less', 'stroke-width': (0.5 + 2.5 * Math.min(1, Math.abs(w) / 6)).toFixed(2), ...(back ? { 'stroke-dasharray': '4 3' } : {}) },
+      svg('title', {}, `${n.neurons[a][1]} to ${n.neurons[b][1]}: ${w.toFixed(2)}`));
+  });
+  const dots = n.neurons.flatMap(([kind, label], i) => {
+    const [x, y] = at[i], dot = svg('circle', { cx: x, cy: y, r: 5, class: kind }, svg('title', {}, label));
+    return kind === 'hidden' ? [dot] : [dot, svg('text', { x: x + (kind === 'output' ? 9 : -9), y: y + 3.5, 'text-anchor': kind === 'output' ? 'start' : 'end' }, label)];
+  });
+  return svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Network with ${n.hidden} hidden neurons and ${n.links.length} connections` }, ...lines, ...dots);
+}
+
+$('map-best').onclick = () => watch(moment, moment === details.get(open).rows.at(-1).k);
+
 // ---------------------------------------------------------------- test
 $('test').onclick = guard(async () => {
-  const run = details.get(open), row = run.rows.find(r => r.k === moment), robots = crowd || run.setup.world.robots, k = moment;
+  const run = details.get(open), row = run.rows.find(r => r.k === moment), robots = crowd || run.setup.world.robots, k = moment, square = cell;
   $('test').disabled = true; $('test').textContent = 'Testing';
   try {
-    const r = await api(`runs/${run.id}/test?checkpoint=${k}&robots=${robots}`);
-    const old = tests.findIndex(t => t.id === run.id && t.k === k && t.robots === robots);
+    const r = await api(`runs/${run.id}/test?checkpoint=${k}&robots=${robots}${square ? `&cell=${square}` : ''}`);
+    const old = tests.findIndex(t => t.id === run.id && t.k === k && t.robots === robots && String(t.cell) === String(square));
     if (old >= 0) tests.splice(old, 1);
-    tests.unshift({ id: run.id, k, task: run.task, robots, name: runName(run), when: momentName(run, row), ...r });
+    tests.unshift({ id: run.id, k, cell: square, task: run.task, robots, name: runName(run), when: momentName(run, row) + (square ? `, ${cellName(run.task, square)}` : ''), ...r });
     drawTests();
   } finally { $('test').textContent = 'Test this controller'; describeStage(); }
 });
@@ -439,8 +522,8 @@ async function poll() {
       const r = await fetchRun(id);
       if (r.rows.length !== before.rows.length || r.state !== before.state) news = true;
       // training is over: show the final controller instead of waiting for the end of the replay
-      if (id === open && follow && r.last && r.state !== 'running' && r.last.k !== moment) { moment = r.last.k; await load(true); }
-      if (id === open && moment === null && r.last) { moment = r.last.k; await load(); }
+      if (id === open && follow && r.last && r.state !== 'running' && r.last.k !== moment) { moment = r.last.k; drawMap(); drawNet(); await load(true); }
+      if (id === open && moment === null && r.last) { moment = r.last.k; drawMap(); drawNet(); await load(); }
     }
     if (news) { drawChart(); describeStage(); }
     if (noticeKind === 'connection') notice('');

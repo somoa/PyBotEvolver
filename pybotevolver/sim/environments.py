@@ -325,6 +325,10 @@ class PhototaxisEnvironment(Environment):
     and the robots away from the walls), plus the usual ``width``, ``height``, ``steps`` and
     ``arena``. The distance of every robot to the light at the start is kept in
     ``start_distance`` (shape (worlds, robots)) for the evaluation functions.
+
+    ``lightposition=(x,y)`` and ``startposition=(x,y)`` fix those places instead, for arenas with
+    ``walls`` where random places could end up inside one. Around a fixed start, robots are placed
+    at random within ``startspread`` (0) metres. ``startorientation`` fixes the heading, in degrees.
     """
 
     TRIES = 20
@@ -334,7 +338,17 @@ class PhototaxisEnvironment(Environment):
         self.light_radius = args.float("lightradius", 0.1)
         self.min_distance = args.float("mindistance", 1.5)
         self.margin = args.float("margin", 0.3)
+        self.light_position = self._point("lightposition")
+        self.start_position = self._point("startposition")
+        self.start_spread = args.float("startspread", 0.0)
+        self.start_orientation = args.float("startorientation")
         self.start_distance = np.ones((world.E, 0))
+
+    def _point(self, key):
+        v = self.args.floats(key)
+        if v is not None and len(v) != 2:
+            raise ValueError(f"{key} needs two numbers, such as {key}=(1,0.5)")
+        return v
 
     def setup(self) -> None:
         super().setup()
@@ -343,13 +357,20 @@ class PhototaxisEnvironment(Environment):
         # random numbers come from each world's seed: equal seeds give equal layouts
         u = w.per_world_uniform((2 + self.TRIES * w.N * 3,))
         light = (u[:, 0:2] * 2 - 1) * half                                   # (E, 2)
+        if self.light_position:
+            light = np.tile(self.light_position, (w.E, 1)).astype(float)
         cand = u[:, 2:].reshape(w.E, self.TRIES, w.N, 3)
         pos = (cand[..., 0:2] * 2 - 1) * half                                # (E, T, N, 2)
+        if self.start_position:
+            pos = self.start_position + random_in_disc(cand, self.start_spread)
         far = np.linalg.norm(pos - light[:, None, None, :], axis=-1) >= self.min_distance
         pick = np.argmax(far, axis=1)                                        # first layout far enough
         e, n = np.meshgrid(np.arange(w.E), np.arange(w.N), indexing="ij")
         w.add_lights(light[:, None, :], self.light_radius)
         active = w.robot_active
         w.robot_pos[:] = np.where(active[..., None], pos[e, pick, n], w.robot_pos)
-        w.robot_ori[:] = np.where(active, cand[e, pick, n, 2] * 2 * np.pi, w.robot_ori)
+        heading = cand[e, pick, n, 2] * 2 * np.pi
+        if self.start_orientation is not None:
+            heading = np.full_like(heading, np.radians(self.start_orientation))
+        w.robot_ori[:] = np.where(active, heading, w.robot_ori)
         self.start_distance = np.maximum(np.linalg.norm(w.robot_pos - light[:, None, :], axis=-1), 1e-6)

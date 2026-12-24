@@ -8,8 +8,10 @@ file (`.conf`, `.yaml`, `.json`) or an output folder, plus any number of
 ```bash
 pybotevolver evolve   EXPERIMENT [--output DIR] [--workers N] [--quiet]
 pybotevolver view     EXPERIMENT|FOLDER [--generation N] [--seed S] [--steps N]
-                      [--speed K] [--interval MS] [--save FILE.gif|FILE.mp4]
-pybotevolver posteval EXPERIMENT|FOLDER [--samples N] [--seed S] [--generation N] [--workers N]
+                      [--speed K] [--interval MS] [--save FILE.gif|FILE.mp4] [--cell "C;R"]
+pybotevolver posteval EXPERIMENT|FOLDER [--samples N] [--seed S] [--generation N] [--workers N] [--cell "C;R"]
+pybotevolver map      FOLDER [--save FILE.png] [--solutions N] [--bins "A;B"] [--generation N] [--no-plot]
+pybotevolver network  FOLDER [--save FILE.png] [--generation N] [--cell "C;R"] [--no-plot]
 pybotevolver info     EXPERIMENT
 pybotevolver bench    EXPERIMENT [--worlds N]
 pybotevolver convert  EXPERIMENT OUTPUT.yaml|OUTPUT.json|OUTPUT.conf
@@ -83,6 +85,7 @@ Replays the best controller in an animated window. It works for 2D and 3D worlds
 | Option | Default | Meaning |
 |---|---|---|
 | `--generation N` | last | Replay the best of generation N |
+| `--cell "C;R"` | the best | Replay a cell of the [behaviour map](diversity.md) instead, such as `"3;7"` |
 | `--seed S` | the experiment's seed | Starting configuration to replay. Try several. |
 | `--steps N` | from the file | Length of the replay |
 | `--speed K` | 1 | Simulation steps per drawn frame |
@@ -107,6 +110,15 @@ printed during evolution comes from only a few samples and favours lucky genomes
 pybotevolver posteval runs/forage --samples 200
 pybotevolver posteval runs/forage --generation 50 --samples 200
 ```
+
+## map
+
+For runs with a `--behaviour` section: draws the best controller found for each kind of behaviour, and
+lists a few good ones that differ. See [Novelty search and MAP-Elites](diversity.md#using-the-map).
+
+## network
+
+For runs evolved with [NEAT](cmaes-neat.md#neat): lists the connections of the best network and draws it.
 
 ## info
 

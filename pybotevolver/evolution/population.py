@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -15,6 +15,9 @@ GENE_MIN, GENE_MAX = -10.0, 10.0
 class Population:
     """Base class. Genomes are kept as a (size, genome_length) array."""
 
+    #: True for algorithms that need the behaviour of every genome (a ``--behaviour`` section)
+    uses_behaviour = False
+
     def __init__(self, args: Args, genome_length: int):
         self.args = args
         self.genome_length = int(genome_length)
@@ -26,6 +29,9 @@ class Population:
         self.generation_seed = 0
         self.genomes = np.zeros((0, self.genome_length))
         self.fitness = np.full(0, np.nan)
+        # how each genome behaved, (size, values), when the experiment has a --behaviour section
+        self.behaviours = np.zeros((0, 0))
+        self.behaviour_names: List[str] = []
         self.best_genome: Optional[np.ndarray] = None
         self.best_fitness = -np.inf
         # increasing samples / steps
@@ -41,6 +47,9 @@ class Population:
         self.threshold_reached = False
         if "enablefitnessthreshold" in args:
             self.threshold = (args.float("fitnessthreshold"), args.int("numberofgenerationsabovefitnessthresholdrequired"))
+
+    def prepare(self, controller) -> None:
+        """Called once before evolving, for algorithms that need to know what the genes are."""
 
     # ------------------------------------------------------------------ schedule
     def samples_per_chromosome(self) -> int:
@@ -99,11 +108,34 @@ class Population:
     def evolution_done(self) -> bool:
         return self.generation >= self.generations or self.threshold_reached
 
+    def describe(self) -> str:
+        """Anything worth adding to the line printed for every generation."""
+        return ""
+
+    # ------------------------------------------------------------------ variation
     def create_random_population(self) -> None:
-        raise NotImplementedError
+        rng = np.random.default_rng(self.generation_seed & 0xFFFFFFFFFFFFFFFF)
+        self.genomes = rng.standard_normal((self.size, self.genome_length)) * 2.0
+        self.fitness = np.full(self.size, np.nan)
+        self.generation_seed = int(rng.integers(0, 2 ** 31))
 
     def create_next_generation(self) -> None:
         raise NotImplementedError
+
+    def mutate(self, parents: np.ndarray, n: int, rng: np.random.Generator) -> np.ndarray:
+        """``n`` mutated copies of the parents, shared out evenly among them."""
+        children = parents[np.arange(n) % len(parents)].copy()
+        mask = rng.random(children.shape) < self.mutation_rate
+        children[mask] += rng.standard_normal(int(mask.sum()))
+        np.clip(children, GENE_MIN, GENE_MAX, out=children)
+        return children
+
+    def _next(self, genomes: np.ndarray, rng: np.random.Generator) -> None:
+        """Move on to the next generation, with these genomes still to be tested."""
+        self.genomes = genomes
+        self.fitness = np.full(len(genomes), np.nan)
+        self.generation += 1
+        self.generation_seed = int(rng.integers(0, 2 ** 31))
 
     # ------------------------------------------------------------------ persistence
     def state(self) -> Dict[str, Any]:
@@ -119,12 +151,21 @@ class Population:
             "best_fitness": self.best_fitness,
             "above_threshold": self.above_threshold,
             "extra": json.dumps(self.extra_state()),
+            "behaviours": self.behaviours,
+            **self.extra_arrays(),
         }
 
     def extra_state(self) -> Dict[str, Any]:
         return {}
 
     def load_extra_state(self, extra: Dict[str, Any]) -> None:
+        pass
+
+    def extra_arrays(self) -> Dict[str, np.ndarray]:
+        """Like :meth:`extra_state`, for arrays."""
+        return {}
+
+    def load_extra_arrays(self, arrays) -> None:
         pass
 
     def save(self, path: str) -> None:
@@ -148,7 +189,10 @@ class Population:
         pop.best_genome = bg if bg.size else None
         pop.best_fitness = float(d["best_fitness"])
         pop.above_threshold = int(d["above_threshold"])
+        if "behaviours" in d.files:  # not in files from older versions
+            pop.behaviours = d["behaviours"]
         pop.load_extra_state(json.loads(str(d["extra"])))
+        pop.load_extra_arrays(d)
         return pop
 
 
@@ -178,13 +222,6 @@ class MuLambdaPopulation(Population):
         self.fitness = np.full(self.size, np.nan)
         self.generation_seed = int(rng.integers(0, 2 ** 31))
 
-    def _mutate(self, parents: np.ndarray, n: int, rng: np.random.Generator) -> np.ndarray:
-        children = parents[np.arange(n) % len(parents)].copy()
-        mask = rng.random(children.shape) < self.mutation_rate
-        children[mask] += rng.standard_normal(int(mask.sum()))
-        np.clip(children, GENE_MIN, GENE_MAX, out=children)
-        return children
-
     def create_next_generation(self) -> None:
         if not self.evaluated:
             raise RuntimeError("Trying to create a new generation before all individuals have been evaluated")
@@ -193,11 +230,8 @@ class MuLambdaPopulation(Population):
         order = np.argsort(-self.fitness, kind="stable")
         parents = self.genomes[order[:self.lambda_]]
         elites = self.genomes[order[:self.elites]].copy()
-        children = self._mutate(parents, self.size - self.elites, rng)
-        self.genomes = np.concatenate([elites, children])
-        self.fitness = np.full(self.size, np.nan)
-        self.generation += 1
-        self.generation_seed = int(rng.integers(0, 2 ** 31))
+        children = self.mutate(parents, self.size - self.elites, rng)
+        self._next(np.concatenate([elites, children]), rng)
 
 
 @register("population")
@@ -223,12 +257,6 @@ class SimpleGAPopulation(Population):
         self.crossover = args.float("crossoverrate", 0.5)
         self.sigma = args.float("mutationsigma", 1.0)
 
-    def create_random_population(self):
-        rng = np.random.default_rng(self.generation_seed & 0xFFFFFFFFFFFFFFFF)
-        self.genomes = rng.standard_normal((self.size, self.genome_length)) * 2.0
-        self.fitness = np.full(self.size, np.nan)
-        self.generation_seed = int(rng.integers(0, 2 ** 31))
-
     def create_next_generation(self):
         rng = np.random.default_rng(self.generation_seed & 0xFFFFFFFFFFFFFFFF)
         self.threshold_reached = self.check_threshold()
@@ -241,10 +269,7 @@ class SimpleGAPopulation(Population):
         mask = rng.random(children.shape) < self.mutation_rate
         children = children + mask * rng.standard_normal(children.shape) * self.sigma
         np.clip(children, GENE_MIN, GENE_MAX, out=children)
-        self.genomes = np.concatenate([self.top(self.elites), children])
-        self.fitness = np.full(self.size, np.nan)
-        self.generation += 1
-        self.generation_seed = int(rng.integers(0, 2 ** 31))
+        self._next(np.concatenate([self.top(self.elites), children]), rng)
 
 
 def create_population(args: Args, genome_length: int) -> Population:

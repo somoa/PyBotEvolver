@@ -19,8 +19,9 @@ from ..registry import register, lookup
 
 
 def evaluate_worlds(config: Config, genomes: np.ndarray, seeds: Sequence[int], sample_index: Sequence[int],
-                    noise_seed: int, steps: Optional[int] = None) -> np.ndarray:
-    """Simulate one batch of worlds (one per row of ``genomes``) and return their fitness."""
+                    noise_seed: int, steps: Optional[int] = None, behaviour: bool = False) -> np.ndarray:
+    """Simulate one batch of worlds (one per row of ``genomes``) and return their fitness. With
+    ``behaviour``, return a table instead: the fitness, then the values of ``--behaviour``."""
     from ..sim.simulator import Simulator
     from .evaluation import create_evaluation
     sim = Simulator(config, seeds, sample_index, noise_seed=noise_seed, steps=steps)
@@ -28,8 +29,13 @@ def evaluate_worlds(config: Config, genomes: np.ndarray, seeds: Sequence[int], s
         sim.set_genomes(genomes)
     ev = create_evaluation(sim, config["--evaluation"])
     sim.add_callback(ev)
+    if behaviour:
+        from .behaviour import behaviour_args, create_behaviour
+        how = create_behaviour(sim, behaviour_args(config))
+        sim.add_callback(how)
     sim.run()
-    return np.asarray(ev.get_fitness(), dtype=float)
+    fitness = np.asarray(ev.get_fitness(), dtype=float)
+    return np.column_stack([fitness, how.get_behaviour()]) if behaviour else fitness
 
 
 def _worker(payload):
@@ -46,7 +52,9 @@ def _warm_up(config: Config) -> None:
 
 
 class TaskExecutor:
-    """Evaluates ``genomes`` (K, G) on ``seeds`` (S,) -> fitness (K, S)."""
+    """Evaluates ``genomes`` (K, G) on ``seeds`` (S,) -> fitness (K, S).
+
+    Subclasses say how to run the batches in :meth:`run_batches`."""
 
     def __init__(self, args: Optional[Args] = None):
         self.args = args or Args()
@@ -61,17 +69,29 @@ class TaskExecutor:
         bounds = np.linspace(0, total, n_parts + 1).astype(int)
         return g_idx, s_idx, [(bounds[i], bounds[i + 1]) for i in range(n_parts) if bounds[i + 1] > bounds[i]]
 
-    def _payloads(self, config, genomes, seeds, noise_seed, steps, n_parts):
+    def _payloads(self, config, genomes, seeds, noise_seed, steps, n_parts, behaviour=False):
         seeds = np.asarray(seeds)
         g_idx, s_idx, parts = self._make_batches(genomes, seeds, n_parts)
         payloads = []
         for k, (a, b) in enumerate(parts):
             payloads.append((config, genomes[g_idx[a:b]], seeds[s_idx[a:b]], s_idx[a:b],
-                             int(noise_seed) * 1009 + k, steps))
+                             int(noise_seed) * 1009 + k, steps, behaviour))
         return g_idx, s_idx, payloads
 
     def evaluate(self, config: Config, genomes: np.ndarray, seeds: Sequence[int], noise_seed: int,
-                 steps: Optional[int] = None) -> np.ndarray:
+                 steps: Optional[int] = None, behaviour: bool = False) -> np.ndarray:
+        """Fitness (K, S). With ``behaviour``, (fitness, behaviours), the second (K, S, values)."""
+        g_idx, s_idx, payloads = self._payloads(config, genomes, seeds, noise_seed, steps, self.parts(), behaviour)
+        flat = np.concatenate(self.run_batches(config, payloads))
+        out = np.zeros((len(genomes), len(seeds)) + flat.shape[1:])
+        out[g_idx, s_idx] = flat
+        return (out[..., 0], out[..., 1:]) if behaviour else out
+
+    def parts(self) -> int:
+        """How many batches to split the work into, at least."""
+        return 1
+
+    def run_batches(self, config: Config, payloads: list) -> List[np.ndarray]:
         raise NotImplementedError
 
     def close(self) -> None:
@@ -80,12 +100,8 @@ class TaskExecutor:
 
 @register("executor")
 class SequentialTaskExecutor(TaskExecutor):
-    def evaluate(self, config, genomes, seeds, noise_seed, steps=None):
-        g_idx, s_idx, payloads = self._payloads(config, genomes, seeds, noise_seed, steps, 1)
-        out = np.zeros((len(genomes), len(seeds)))
-        flat = np.concatenate([_worker(p) for p in payloads])
-        out[g_idx, s_idx] = flat
-        return out
+    def run_batches(self, config, payloads):
+        return [_worker(p) for p in payloads]
 
 
 @register("executor", "ConillonTaskExecutor")
@@ -107,15 +123,13 @@ class ParallelTaskExecutor(TaskExecutor):
             self._pool = ProcessPoolExecutor(max_workers=self.workers, mp_context=ctx)
         return self._pool
 
-    def evaluate(self, config, genomes, seeds, noise_seed, steps=None):
-        g_idx, s_idx, payloads = self._payloads(config, genomes, seeds, noise_seed, steps, self.workers)
+    def parts(self):
+        return self.workers
+
+    def run_batches(self, config, payloads):
         if len(payloads) == 1 or self.workers == 1:
-            results = [_worker(p) for p in payloads]
-        else:
-            results = list(self._get_pool(config).map(_worker, payloads))
-        out = np.zeros((len(genomes), len(seeds)))
-        out[g_idx, s_idx] = np.concatenate(results)
-        return out
+            return [_worker(p) for p in payloads]
+        return list(self._get_pool(config).map(_worker, payloads))
 
     def close(self):
         if self._pool is not None:
