@@ -18,6 +18,7 @@ nav:
       - Deep reinforcement learning: rl.md
       - CMA-ES and NEAT: cmaes-neat.md
       - Novelty search and MAP-Elites: diversity.md
+      - Comparing methods: comparison.md
       - Real robots: real-robots.md
       - Python API: python-api.md
       - Coming from JBotEvolver: jbotevolver.md

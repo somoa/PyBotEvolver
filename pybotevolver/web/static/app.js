@@ -45,6 +45,7 @@ let catalogue;
 const setup = { robot: 'basic', task: 'light', method: 'evolution', world: {}, shared: {}, training: {} };
 const memory = {};                      // settings of robots, tasks and methods that are not on screen
 let runs = [];                          // the visitor's runs, newest first
+let comparisons = [];                   // and their comparisons
 const details = new Map();              // run id -> {rows, ...} of the runs on the chart
 const slots = new Map();                // run id -> colour, fixed while the run is on the chart
 let open = null;                        // id of the run being watched, or null for untrained robots
@@ -304,10 +305,11 @@ function changes(r) {                     // what makes this run different from 
 }
 
 async function refreshRuns() {
-  const mine = await api('runs');
+  const all = await api('runs'), mine = all.filter(r => r.method !== 'comparison');
+  comparisons = all.filter(r => r.method === 'comparison');
   const guests = runs.filter(r => !r.mine && !mine.some(m => m.id === r.id)); // opened from a link
   runs = [...mine, ...guests];
-  drawRuns();
+  drawRuns(); drawComparisons();
 }
 
 let drawn = '';
@@ -351,6 +353,45 @@ function confirmDelete(r, button) {        // a second press deletes
     await refreshRuns(); drawChart();
   })();
 }
+
+// ---------------------------------------------------------------- comparisons
+let drawnComparisons = '';
+function drawComparisons() {
+  const state = JSON.stringify(comparisons);
+  if (state === drawnComparisons) return;
+  drawnComparisons = state;
+  const focus = document.activeElement?.dataset?.key;
+  $('comparisons-box').hidden = !comparisons.length;
+  $('comparisons').replaceChildren(...comparisons.map(c => {
+    const busy = c.state === 'running' || c.state === 'queued', total = c.setup.runs * c.setup.methods.length, done = c.last ? c.last.k : 0;
+    const status = c.state === 'queued' ? waiting(c) : c.state === 'running' ? `${done} of ${total} runs done` : c.state === 'failed' ? ended(c)
+      : c.state === 'done' ? `${total} runs in ${c.seconds < 90 ? `${Math.round(c.seconds)} s` : `${Math.round(c.seconds / 60)} min`}` : `${ended(c)} after ${done} of ${total} runs`;
+    const ready = !busy && c.state !== 'failed' && done > 0;
+    return h('li', {}, h('b', {}, c.setup.methods.map(m => m.name).join(' vs ')),
+      c.state === 'running' && h('div', { class: 'track' }, h('i', { style: `width:${done / total * 100}%` })),
+      h('p', { class: c.state === 'failed' ? 'failed' : 'soft' }, status),
+      h('div', { class: 'run-actions' },
+        ready && h('a', { class: 'link', href: `/api/runs/${c.id}/report`, target: '_blank', rel: 'noopener', 'data-key': 'r' + c.id }, 'Open report'),
+        ready && h('a', { class: 'link', href: `/api/runs/${c.id}/files`, download: '', 'data-key': 'f' + c.id }, 'Download charts and tables'),
+        busy && h('button', { type: 'button', class: 'link', 'data-key': 's' + c.id, onclick: guard(async () => { await api(`runs/${c.id}/stop`, 'POST'); await refreshRuns(); }) }, 'Stop'),
+        !busy && h('button', { type: 'button', class: 'link', 'data-key': 'd' + c.id, onclick: e => confirmDelete(c, e.target) }, 'Delete')));
+  }));
+  if (focus) document.querySelector(`#comparisons [data-key="${focus}"]`)?.focus();
+}
+function drawRepeat() {
+  const chosen = [...slots.keys()].map(id => details.get(id)).filter(Boolean);
+  $('repeat-box').hidden = chosen.length < 2;
+  $('repeat-note').textContent = `${chosen.map(runName).join(', ')}. This can take many minutes. It keeps running if you close the page.`
+    + (catalogue.max_minutes ? ` After ${catalogue.max_minutes} minutes it stops and reports the runs that are done.` : '');
+}
+$('repeat').onclick = guard(async () => {
+  $('repeat').disabled = true;
+  try {
+    await api('comparisons', 'POST', { ids: [...slots.keys()], runs: +$('repeat-runs').value, same: $('repeat-same').checked });
+    await refreshRuns();
+    $('comparisons-box').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } finally { $('repeat').disabled = false; }
+});
 
 const freeSlot = () => [1, 2, 3].find(s => ![...slots.values()].includes(s));
 async function fetchRun(id) {               // adds the rows that are new since the last time
@@ -400,13 +441,14 @@ function drawChart() {
     series: shown.map(r => ({ name: runName(r), slot: slots.get(r.id), rows: r.rows, main: r.id === open, marker: moment, band: BANDS[r.method], moment: q => momentName(r, q) })),
   });
   $('curve-note').textContent = !run || !run.rows.length ? '' : shown.length > 1
-    ? 'Evolution shows its best network, deep RL the average while exploring. For a fair comparison, use the test below.'
+    ? 'Evolution shows its best network, deep RL the average while exploring. For a fair comparison, use the test or the comparison below.'
     : run.setup.training.selection === 'cma' ? 'The line is the best network of each generation. The shade reaches down to the average, which stays low while CMA-ES tries big changes.'
     : run.setup.training.selection === 'map' ? 'The line is the best network in the behaviour map. The shade reaches down to the average of the map. Both can drop when the whole map is tested again on new layouts.'
     : run.method === 'evolution' ? 'The line is the best network of each generation. The shade reaches down to the population average.'
       : 'The line is the average score while exploring. The shade spans the worst and best arena.';
   $('numbers').hidden = !run || !run.rows.length;
   if (run && $('numbers').open) drawNumbers(run);
+  drawRepeat();
 }
 function drawNumbers(run) {
   const evo = run.method === 'evolution';
@@ -514,7 +556,7 @@ function showIdeas() {
 // ---------------------------------------------------------------- start
 async function poll() {
   try {
-    if (runs.some(r => r.state === 'running' || r.state === 'queued')) await refreshRuns();
+    if ([...runs, ...comparisons].some(r => r.state === 'running' || r.state === 'queued')) await refreshRuns();
     let news = false;
     for (const id of slots.keys()) {
       const before = details.get(id);
@@ -537,6 +579,7 @@ guard(async () => {
   setup.shared = defaults(catalogue.shared);
   setup.training = defaults(methodOf('evolution').params);
   $('axis').replaceChildren(...[['x', 'Experience'], ['t', 'Time']].map(([v, name]) => h('label', {}, h('input', { type: 'radio', name: 'axis', value: v, checked: v === axis, onchange: () => { axis = v; drawChart(); } }), name)));
+  $('repeat-runs').replaceChildren(...catalogue.comparison_runs.map(n => h('option', { value: n, selected: n === 10 }, n)));
   drawForm(); showIdeas(); drawPlay(); drawChart(); drawTests();
   poll();
   await refreshRuns();
