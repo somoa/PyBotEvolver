@@ -227,6 +227,35 @@ class CoverageEvaluationFunction(_PerRobotEvaluationFunction):
 
 
 @register("evaluation")
+class ExplorationEvaluationFunction(_PerRobotEvaluationFunction):
+    """How much of the arena the robots visit. The floor is divided into squares with a side of
+    ``cell`` (0.2) metres, and the fitness is the share of them that the centre of some robot has been
+    in, minus ``wallpenalty`` (0.5) times the share of the time a robot touches a wall or another
+    robot. Each robot scores the squares it was the first to visit."""
+
+    def __init__(self, simulator, args):
+        super().__init__(simulator, args)
+        w = simulator.world
+        cell = args.float("cell", 0.2)
+        self.shape = max(1, int(round(w.width / cell))), max(1, int(round(w.height / cell)))
+        self.wall_penalty = args.float("wallpenalty", 0.5)
+        self.visited = np.zeros((w.E, self.shape[0] * self.shape[1]), dtype=bool)
+
+    def update(self, simulator):
+        w = simulator.world
+        nx, ny = self.shape
+        i = np.clip(((w.robot_pos[..., 0] / w.width + 0.5) * nx).astype(int), 0, nx - 1)
+        j = np.clip(((w.robot_pos[..., 1] / w.height + 0.5) * ny).astype(int), 0, ny - 1)
+        cells, worlds = i * ny + j, np.arange(w.E)
+        share = w.robot_active.sum(-1) / self.visited.shape[1]  # the fitness is the average robot
+        for n in range(w.N):
+            new = w.robot_active[:, n] & ~self.visited[worlds, cells[:, n]]
+            self.visited[worlds[new], cells[new, n]] = True
+            self.robot_fitness[:, n] += new * share
+        self.robot_fitness -= self.wall_penalty * (w.collided & w.robot_active) / w.steps
+
+
+@register("evaluation")
 class GuidedForagingEvaluationFunction(EvaluationFunction):
     """Prey delivered, plus hints that make foraging learnable step by step. Each robot scores
     ``delivery`` (1) per prey it drops in the nest, and while it carries a prey it holds

@@ -39,6 +39,11 @@ class NeuralNetwork:
         """inputs (E, N, I) -> outputs (E, N, O) in [0, 1]."""
         raise NotImplementedError
 
+    def spec(self) -> dict:
+        """The network of the first world as plain numbers, for ``pybotevolver export``. See
+        :mod:`pybotevolver.deploy.runtime` for the kinds of network it can describe."""
+        raise NotImplementedError(f"{type(self).__name__} networks cannot be exported yet")
+
 
 @register("network")
 class CTRNNMultilayer(NeuralNetwork):
@@ -68,6 +73,11 @@ class CTRNNMultilayer(NeuralNetwork):
         self.b_o = c(w[:, i:i + C]); i += C
         self.n_robots = n_robots
         self.reset()
+
+    def spec(self):
+        return dict(kind="ctrnn", w_ih=self.w_ih[0].tolist(), w_hh=self.w_hh[0].tolist(), b_h=self.b_h[0].tolist(),
+                    rate=(self.TIME_STEP / self.tau[0]).tolist(), w_ho=self.w_ho[0].tolist(),
+                    b_o=self.b_o[0].tolist(), accumulate=not self.reset_outputs)
 
     def reset(self):
         E = self.w_ih.shape[0]
@@ -110,6 +120,11 @@ class MultilayerPerceptron(NeuralNetwork):
         self.b_h, self.w_ih = c(hid[..., 0]), c(hid[..., 1:])
         self.b_o, self.w_ho = c(out[..., 0]), c(out[..., 1:])
 
+    def spec(self):
+        return dict(kind="layers", layers=[
+            dict(w=self.w_ih[0].tolist(), b=self.b_h[0].tolist(), activation="sigmoid"),
+            dict(w=self.w_ho[0].tolist(), b=self.b_o[0].tolist(), activation="sigmoid")])
+
     def propagate(self, x):
         if HAVE_NUMBA or self.java_math:
             out = np.empty(x.shape[:2] + (self.n_outputs,))
@@ -131,6 +146,9 @@ class Perceptron(NeuralNetwork):
         E = weights.shape[0]
         w = np.asarray(weights, dtype=float)[:, :self.genome_length].reshape(E, self.n_outputs, self.n_inputs + 1)
         self.b, self.w = w[..., 0], w[..., 1:]
+
+    def spec(self):
+        return dict(kind="layers", layers=[dict(w=self.w[0].tolist(), b=self.b[0].tolist(), activation="sigmoid")])
 
     def propagate(self, x):
         return sigmoid(np.einsum("eoi,eni->eno", self.w, x) + self.b[:, None, :])

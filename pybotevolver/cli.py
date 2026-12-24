@@ -9,6 +9,7 @@
     pybotevolver bench    experiment.conf [--worlds 200]
     pybotevolver convert  experiment.conf experiment.yaml
     pybotevolver train-rl experiment.conf [--timesteps 500000] [--worlds 32] [--trainer sb3]
+    pybotevolver export   output_folder [--format aseba|python|c] [--output FILE]
     pybotevolver web      [--host 0.0.0.0] [--port 8000]
 """
 from __future__ import annotations
@@ -233,6 +234,28 @@ def cmd_train_rl(a):
           if res.get("config") else "")
 
 
+def cmd_export(a):
+    import warnings
+    from .deploy import ExportError, export_controller
+    from .experiment import best_genome
+    cfg = _resolve(a.config, a.extra)
+    genome = None
+    if a.generation is not None:
+        genome = best_genome(cfg, a.generation)
+        if genome is None:
+            raise SystemExit(f"No generation {a.generation} found")
+    with warnings.catch_warnings(record=True) as notes:
+        warnings.simplefilter("always", UserWarning)
+        try:
+            files = export_controller(cfg, genome, format=a.format, output=a.output, group=a.group)
+        except ExportError as e:
+            raise SystemExit(str(e))
+    for n in notes:
+        print(f"Note: {n.message}", file=sys.stderr)
+    for f in files:
+        print(f"Wrote {f}")
+
+
 def cmd_web(a):
     from .web.server import serve
     try:
@@ -245,7 +268,8 @@ def cmd_web(a):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
-    if argv and argv[0] not in ("evolve", "view", "posteval", "map", "network", "info", "bench", "convert", "train-rl", "web", "-h", "--help"):
+    if argv and argv[0] not in ("evolve", "view", "posteval", "map", "network", "info", "bench", "convert", "train-rl", "export",
+                                 "web", "-h", "--help"):
         argv = ["evolve"] + argv
     p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -322,6 +346,16 @@ def main(argv=None):
     r.add_argument("--seed", type=int)
     r.add_argument("--quiet", action="store_true")
     r.set_defaults(fn=cmd_train_rl)
+
+    x = sub.add_parser("export", help="write a trained controller as a program for a real Thymio II or e-puck2")
+    common(x)
+    x.add_argument("--format", choices=["aseba", "python", "c"],
+                   help="aseba: runs on the Thymio itself; c: runs on the e-puck2 itself; python: runs on a computer "
+                        "that drives the robot (default: aseba for a Thymio if it fits, otherwise python)")
+    x.add_argument("--output", help="file to write, or folder for --format c")
+    x.add_argument("--generation", type=int, help="export the best controller of this generation")
+    x.add_argument("--group", help="which controller, when groups of robots have different ones")
+    x.set_defaults(fn=cmd_export)
 
     w = sub.add_parser("web", help="open the web app to train and watch swarms in the browser")
     w.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets other computers in (default: only this one)")

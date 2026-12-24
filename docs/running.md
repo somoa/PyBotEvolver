@@ -143,6 +143,15 @@ pybotevolver convert examples/forage.conf forage.yaml
 pybotevolver convert runs/forage forage_used.conf   # the experiment as it was run
 ```
 
+## export
+
+Turns a trained controller into a program for a real Thymio II or e-puck2. See
+[Real robots](real-robots.md#the-export-command).
+
+```bash
+pybotevolver export runs/thymio_explore
+```
+
 ## Reproducibility
 
 A run is fully determined by the experiment file, `--random-seed` and the number of

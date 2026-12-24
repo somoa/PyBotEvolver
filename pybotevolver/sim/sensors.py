@@ -17,6 +17,10 @@ from .world import World
 class Sensor:
     #: number of values a plain SensorNNInput reads from this sensor
     nn_values = 1
+    #: smallest and largest possible reading, or None (used by ``--variation``)
+    limits = (0.0, 1.0)
+    #: True for sensors that only say yes or no, which cannot read a little high or low
+    on_off = False
 
     def __init__(self, world: World, robot, sid: int, args: Args):
         self.world = world
@@ -284,12 +288,16 @@ class WallRaySensor(ConeTypeSensor):
 
 @register("sensor")
 class PreyCarriedSensor(Sensor):
+    on_off = True
+
     def update(self) -> None:
         self.readings = (self.world.carrying >= 0).astype(float)[..., None]
 
 
 @register("sensor")
 class InNestSensor(Sensor):
+    on_off = True
+
     def update(self) -> None:
         w = self.world
         if w.nest_pos.shape[1] == 0:
@@ -310,6 +318,8 @@ class CompassSensor(Sensor):
 
 @register("sensor")
 class PositionSensor(Sensor):
+    limits = None
+
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
         self.n_values = 2
@@ -320,6 +330,8 @@ class PositionSensor(Sensor):
 
 @register("sensor")
 class NearRobotSensor(Sensor):
+    on_off = True
+
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
         self.range = args.float("range", 1.0)
