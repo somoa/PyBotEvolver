@@ -66,12 +66,13 @@ class RobotSimulation:
         self._build(seeds=[int(config.random_seed)] * self.n_worlds, noise_seed=seed)
         groups = self.controller.groups
         if learn is None:
-            learn = [g.name for g in groups if g.policy.trainable and not g.policy.ready]
+            learn = [g.name for g in groups if g.policy.trainable and not g.policy.ready and g.size]
             if not learn and len(groups) == 1:
                 learn = [groups[0].name]
         self.learn: List[str] = list(learn)
         for name in self.learn:
-            self.controller.group(name)  # raises for unknown names
+            if not self.controller.group(name).size:  # raises for unknown names
+                raise ValueError(f"Robot group {name!r} has no robots to train")
         self.episode = 0
         self.t = 0
         self.last_fitness: Optional[np.ndarray] = None
@@ -170,13 +171,14 @@ class RobotSimulation:
             a = np.asarray(actions[name], dtype=float).reshape(self.n_worlds, self.group_size(name), self.n_outputs)
             ctrl.set_actions(name, np.clip((a + 1.0) * 0.5, 0.0, 1.0))
         ctrl.control_step()
+        alive = self.world.robot_active.copy()
         self.sim.act()
         self.t += 1
         done = self.t >= self.steps
         rewards = {}
         for g in ctrl.groups:
             r = self.rewards[g.name].rewards(done)
-            r = np.where(self.world.robot_active[:, g.index], r, 0.0)
+            r = np.where(alive[:, g.index], r, 0.0)      # a robot also gets the reward of the step that ended it
             self._returns[g.name] += r
             if g.name in self.learn:
                 rewards[g.name] = r.astype(np.float32)

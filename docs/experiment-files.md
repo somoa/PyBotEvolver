@@ -32,7 +32,7 @@ Rules:
 * A line starting with `--name` opens a section. Its value continues over the following
   lines until the next `--name`, so long sections can be split over many lines.
 * Inside a section, entries are `key=value` separated by commas. Spaces and line breaks
-  are ignored.
+  are ignored, so file names in them cannot have spaces. The folder given to `--output` can.
 * Parentheses nest: `sensors=(NestSensor_1=(classname=NestSensor, range=2, id=1))`.
   A list of numbers is also written in parentheses: `elevations=(-50,0,50)`.
 * Keys are not case sensitive: `numberOfRobots` and `numberofrobots` are the same.

@@ -48,11 +48,13 @@ class Sensor:
 class ConeTypeSensor(Sensor):
     """Sensors with ``numbersensors`` cones spread around the robot."""
 
+    #: whether the sensor has real cones in 3D worlds, one for each of ``elevations``. The others look
+    #: at the world from above.
+    cones3d = True
+
     def __init__(self, world: World, robot, sid: int, args: Args):
         super().__init__(world, robot, sid, args)
         n = args.int("numbersensors", 1)
-        self.n_values = n
-        self.nn_values = n
         self.initial_range = args.float("range", 1.0)
         self.initial_opening = np.radians(args.float("angle", 90.0))
         E = world.E
@@ -73,9 +75,10 @@ class ConeTypeSensor(Sensor):
             angles = np.arange(n) * (2 * np.pi / n)
         else:
             angles = np.radians([position])
-        self.angles = np.asarray(angles, dtype=float)[:n]
+        self.angles = np.asarray(angles, dtype=float)
+        self.n_values = self.nn_values = n = len(self.angles)
         # 3D worlds: every azimuth gets one cone per elevation (degrees, e.g. elevations=(-45,0,45))
-        self.elevations = np.radians(args.floats("elevations") or [0.0]) if world.dims == 3 else np.zeros(1)
+        self.elevations = np.radians(args.floats("elevations") or [0.0]) if world.dims == 3 and self.cones3d else np.zeros(1)
         if world.dims == 3:
             k = len(self.elevations)
             self.az3d = np.repeat(self.angles, k)
@@ -204,6 +207,7 @@ class RobotSensor(LightTypeSensor):
 @register("sensor")
 class RobotRGBColorSensor(ConeTypeSensor):
     NOISESTDEV = 0.05
+    cones3d = False
 
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
@@ -235,6 +239,8 @@ class RobotRGBColorSensor(ConeTypeSensor):
 
 @register("sensor")
 class WallRaySensor(ConeTypeSensor):
+    cones3d = False
+
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
         rays = args.int("numberofrays", 7)
