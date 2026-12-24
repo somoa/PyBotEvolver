@@ -48,8 +48,8 @@ class RobotEnv(gym.Env):
 
     def step(self, action):
         a = np.asarray(action, dtype=float).reshape(1, self.simulation.group_size(self.group), -1)
+        active = self.simulation.active(self.group)      # a copy, from before the step
         obs, rewards, done, info = self.simulation.step({self.group: a})
-        active = self.simulation.active(self.group)
         r = float(rewards[self.group][active].mean()) if active.any() else 0.0
         out = {}
         if done and "fitness" in info:
@@ -68,7 +68,7 @@ class RobotParallelEnv(_ParallelEnv):
     ``<group>_<robot index>``. Each agent has its own observation, action and reward, so
     multi-agent algorithms (independent learners, MAPPO, QMIX...) can give the groups, or
     even every robot, its own policy. Robots that do not exist in an episode are left out
-    of ``agents``.
+    of ``agents``, and those taken out during it are terminated.
     """
 
     metadata = {"name": "pybotevolver_v0", "render_modes": []}
@@ -114,9 +114,9 @@ class RobotParallelEnv(_ParallelEnv):
         obs, rewards, done, info = self.simulation.step(per_group)
         o = self._split(obs)
         r = {a: float(v) for a, v in self._split(rewards).items()}
-        term = {a: False for a in self.agents}
+        gone = {a for a in self.agents for g, k in [self._where[a]] if not self.simulation.active(g)[0, k]}
+        term = {a: a in gone for a in self.agents}       # such as a prey that was caught and does not come back
         trunc = {a: done for a in self.agents}
         infos = {a: {} for a in self.agents}
-        if done:
-            self.agents = []
+        self.agents = [] if done else [a for a in self.agents if a not in gone]
         return o, r, term, trunc, infos

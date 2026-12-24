@@ -63,6 +63,7 @@ def train_evolution(cfg: Config, test: Config, job: dict, seeds) -> Tuple[List[i
 def train_rl(cfg: Config, test: Config, job: dict, seeds, folder: str) -> Tuple[List[int], np.ndarray, float]:
     import torch
     from ..evolution.executor import SequentialTaskExecutor
+    from ..controllers.policies import move_policy_files
     from ..rl.core import rl_config
     from ..rl.train import set_group_policy, train_rl as train
     torch.set_num_threads(1)     # the networks are too small for more threads to help
@@ -95,6 +96,7 @@ def train_rl(cfg: Config, test: Config, job: dict, seeds, folder: str) -> Tuple[
 
     kind = {".zip": f"SB3Policy,algorithm={cfg['--rl'].str('algorithm', 'PPO')}", ".pt": "TorchPolicy"}
     test = rl_config(test)
+    move_policy_files(test, folder)
     test.source = os.path.join(folder, "_policy.conf")     # policy files are named from here
     scores = []
     for k in keep:

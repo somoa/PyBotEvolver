@@ -31,7 +31,7 @@ So a value near 1 means "something very close in that direction" and 0 means "no
 | `numbersensors` | 1 | Number of cones, spread evenly around the robot starting at the front and going counter-clockwise (4 cones → front, left, back, right) |
 | `range` | 1.0 | How far a cone sees, in metres |
 | `angle` | 90 | Opening of each cone, in degrees |
-| `elevations` | (0) | 3D only: one cone per azimuth and per elevation in degrees, e.g. `(-50,0,50)`. See [3D worlds](../3d.md#sensors-in-3d). |
+| `elevations` | (0) | 3D only: one cone per azimuth and per elevation in degrees, e.g. `(-50,0,50)`. `WallRaySensor` and `RobotRGBColorSensor` ignore it, because they only look at the world from above. See [3D worlds](../3d.md#sensors-in-3d). |
 | `evolvablerange` | off | Let evolution tune the range (one extra gene, scaled to between 0 and `range`) |
 | `evolvableangle` | off | Let evolution tune the opening (one extra gene) |
 | `evolvable` | off | Both of the above |
