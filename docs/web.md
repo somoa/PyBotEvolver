@@ -23,7 +23,7 @@ it, and the tasks it can do. [Robots](reference/robots.md) says how they are mod
 | Thymio 2 | Turns about wheels behind its centre. Seven infrared sensors. | All four on the ground |
 | e-puck2 | Small. Eight infrared sensors all around. | All four on the ground |
 | Kilobot | 3 cm wide, 1 cm/s, senses no directions. Robots can talk to neighbours within 10 cm. | Find the light, spread out |
-| Crazyflie | A quadcopter that needs time to speed up and brake. Shown from above and from the side. | Its own two, in the air |
+| Crazyflie | A quadcopter that needs time to speed up and brake. In 2D it is shown from above and from the side. | Its own two, in the air |
 
 The Thymio 2 and the e-puck2 also get sensors that the real robots do not have, such as one that
 tells the direction of the nest: the tasks need them.
@@ -47,6 +47,10 @@ tells the direction of the nest: the tasks need them.
 * **See different solutions**: the behaviour map of an evolution shows the best network for each way of
   behaving, such as slow or fast. Click a square to watch and test that one.
 * **See the network grow**: runs of [NEAT](cmaes-neat.md) show a drawing of the evolved network, for every generation.
+* **See it in 3D**: switch between **2D** and **3D** below the arena. Drag to turn the view, scroll or pinch to zoom
+  and right-drag to move. With the keyboard, use the arrows, plus and minus. Choose a robot and tick **Follow robot** to
+  travel with it. The robots look like the real ones, in simplified form. In a big arena both views draw robots
+  and food a little larger than they are, so that you can see them. It needs a browser with WebGL, which nearly all have.
 * **Look inside a robot**: click one to see what it senses and does as it moves.
 * **Test**: score a controller on 50 layouts it has never seen, with as many robots as you like.
   Every run is tested on the same 50, so the results can be compared.
@@ -113,4 +117,8 @@ Tasks and robots are listed in `pybotevolver/web/tasks.py`. A robot is an entry 
 and arena limits. Each task names the robots that can do it, lists its settings for a robot, and has a
 short function that turns them into sensors, an environment and an evaluation function. The page
 builds its form from that list, so a new task needs no JavaScript, unless it has objects the
-arena does not draw yet.
+arena does not draw yet. `static/arena.js` draws the 2D view and `static/arena3d.js` the 3D one. In 3D, a new robot
+looks like the simple one until you add a model to `MODELS` in that file.
+
+The 3D view uses [three.js](https://threejs.org), kept in `static/three.js` so that the page still loads nothing from
+the internet. The top of that file says how to update it. The browser fetches it only when somebody opens the 3D view.

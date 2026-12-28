@@ -224,6 +224,37 @@ function drawPlay() {
 $('play').onclick = () => { arena.playing = !arena.playing; drawPlay(); };
 $('time').oninput = e => arena.seek(+e.target.value);
 $('rate').onchange = e => { arena.rate = +e.target.value; };
+
+// the flat view, or the 3D one, whose code is only loaded when it is needed
+let view = store.get('swarm-view') === '3d' ? '3d' : 'flat', space = null, moved = false;
+const showView = guard(async () => {
+  const deep = view === '3d';
+  if (deep && !space) {
+    try {
+      const { Arena3D } = await import('./arena3d.js');
+      space ||= new Arena3D($('arena3d'), arena);
+    } catch {
+      view = 'flat'; drawView();
+      throw new Error('This browser cannot show the 3D view. It needs WebGL, which may be switched off in its settings.');
+    }
+    space.onmove = () => { moved = true; drawCamera(); };
+  }
+  if (deep !== (view === '3d')) return;     // the visitor changed their mind while it loaded
+  $('arena').hidden = deep; $('arena3d').hidden = !deep;
+  arena.look(deep ? space : null);
+  drawCamera();
+});
+function drawView() {
+  $('view').replaceChildren(...[['flat', '2D'], ['3d', '3D']].map(([v, name]) => h('label', {}, h('input', { type: 'radio', name: 'view', value: v, checked: v === view, onchange: () => { view = v; store.set('swarm-view', v); showView(); } }), name)));
+}
+function drawCamera() {
+  const deep = !$('arena3d').hidden;
+  $('camera').hidden = !deep;
+  $('camera-help').hidden = !deep || moved;    // it has been read once somebody turns the view
+  $('follow-label').hidden = arena.selected < 0;
+}
+$('follow').onchange = e => { space.follow = e.target.checked; arena.draw(); };
+$('reset-view').onclick = () => { space.follow = $('follow').checked = false; space.reset(); };
 $('layout').onclick = guard(() => { seed = 1 + Math.floor(Math.random() * 1e6); return load(); });
 $('crowd').onchange = guard(e => {
   const n = Math.min(40, Math.max(1, Math.round(+e.target.value) || 1));
@@ -274,7 +305,7 @@ function drawWho() {
   meters = null;
 }
 $('who').onchange = e => arena.select(+e.target.value);
-arena.onselect = i => { $('who').value = i; meters = null; };
+arena.onselect = i => { $('who').value = i; meters = null; drawCamera(); };
 
 let meters = null;
 function drawInside() {
@@ -597,7 +628,7 @@ guard(async () => {
   setup.training = defaults(methodOf('evolution').params);
   $('axis').replaceChildren(...[['x', 'Experience'], ['t', 'Time']].map(([v, name]) => h('label', {}, h('input', { type: 'radio', name: 'axis', value: v, checked: v === axis, onchange: () => { axis = v; drawChart(); } }), name)));
   $('repeat-runs').replaceChildren(...catalogue.comparison_runs.map(n => h('option', { value: n, selected: n === 10 }, n)));
-  drawForm(); showIdeas(); drawPlay(); drawChart(); drawTests();
+  drawForm(); showIdeas(); drawPlay(); drawView(); showView(); drawChart(); drawTests();
   poll();
   await refreshRuns();
   const follow = async () => {

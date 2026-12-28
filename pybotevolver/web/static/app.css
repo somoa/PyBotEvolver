@@ -68,9 +68,16 @@ output, td, .num { font-variant-numeric: tabular-nums; }
 #score { text-align: right; white-space: nowrap; }
 #score strong { display: block; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 #score span { color: var(--soft); font-size: 13px; }
-#floor { width: 100%; max-width: calc((100vh - 290px) * var(--shape, 1)); min-width: min(100%, 320px); aspect-ratio: var(--shape, 1); margin: 0 auto 10px; }
+#floor { position: relative; width: 100%; max-width: calc((100vh - 290px) * var(--shape, 1)); min-width: min(100%, 320px); aspect-ratio: var(--shape, 1); margin: 0 auto 10px; }
 #arena { width: 100%; height: 100%; display: block; cursor: pointer; touch-action: manipulation; }
+#arena3d { width: 100%; height: 100%; display: block; cursor: grab; border-radius: 7px; }
+#arena3d:active { cursor: grabbing; }
+#camera { position: absolute; top: 0; right: 0; display: flex; align-items: center; gap: 10px; font-size: 13px; }
+#camera label { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--field); cursor: pointer; }
+#camera button { font-size: 13px; min-height: 30px; padding: 3px 9px; }
+#camera-help { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; color: var(--soft); font-size: 12.5px; pointer-events: none; }
 .bar { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.bar.wrap { flex-wrap: wrap; }
 .bar output { white-space: nowrap; font-size: 13.5px; color: var(--soft); }
 .bar label { white-space: nowrap; font-size: 13.5px; }
 #clock { min-width: 82px; text-align: right; }
@@ -144,6 +151,8 @@ td.num, th.num { text-align: right; padding-right: 0; padding-left: 8px; white-s
 .failed { color: var(--bad); }
 #notice { margin: 0 20px 12px; padding: 10px 14px; border-radius: 8px; background: var(--bad-bg); color: var(--bad); }
 
+#camera-help .touch { display: none; }
+@media (pointer: coarse) { #camera-help .mouse { display: none; } #camera-help .touch { display: inline; } }
 @media (max-width: 1180px) {
   main { grid-template-columns: 300px minmax(0, 1fr); }
   #results { grid-column: 2; }

@@ -1,5 +1,6 @@
 """The web app: its settings, its simulations and its server, with real (tiny) trainings."""
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -12,7 +13,7 @@ from pybotevolver import make_simulator, parse_conf_string
 from pybotevolver.evolution.evaluation import create_evaluation
 from pybotevolver.sim import kernels
 from pybotevolver.web import replay, tasks
-from pybotevolver.web.server import make_server
+from pybotevolver.web.server import STATIC, make_server
 
 TINY = dict(evolution=dict(population=10, generations=5, samples=1), rl=dict(experience=100, hidden=8))
 
@@ -116,6 +117,8 @@ def test_every_task_can_be_previewed(task, robot, controllers):
         n = part.get("n", len(part["labels"]))
         assert len(part["labels"]) == len(part["signed"]) == n
         assert all(len(part[k]) == n for k in ("angles", "places", "beams") if k in part)
+        assert len(part.get("elevations", [0])) == part.get("layers", 1)
+    assert d["robot"] == robot                     # the 3D view has a model of each
     assert min(d["acts"]) >= -100 and max(d["acts"]) <= 100
     assert ("z" in d) == (robot == "crazyflie")
     if "z" in d:
@@ -354,9 +357,16 @@ def test_repeat_and_compare(client, server):
     assert client.wait(second, "stopped", "failed")["state"] == "stopped"
 
 
+def test_3d_view_has_a_model_of_every_robot():
+    with open(os.path.join(STATIC, "arena3d.js"), encoding="utf-8") as f:
+        code = f.read()
+    assert all(f"\n  {r['id']}(r, body, m) {{" in code for r in tasks.ROBOTS)
+
+
 def test_page_and_bad_requests(client, server):
     assert "Swarm Lab" in client("/", raw=True)
-    assert client.status("/static/app.js", raw=True) == 200
+    for name in ("app.js", "arena3d.js", "three.js"):
+        assert client.status(f"/static/{name}", raw=True) == 200
     for path in ("/static/../server.py", "/static/%2e%2e/server.py", "/etc/passwd", "/api/runs/zz", "/api/nope"):
         assert client.status(path) == 404
     assert client.status("/api/runs", "POST", dict(setup=dict(task="nope"))) == 400

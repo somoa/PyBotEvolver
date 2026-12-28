@@ -44,7 +44,11 @@
       <div><h2 id="watching">Loading</h2><p id="watching-detail" class="soft"></p></div>
       <div id="score"><strong></strong><span></span></div>
     </div>
-    <div id="floor"><canvas id="arena" aria-label="The robots in the arena. Choose a robot to see what it senses."></canvas></div>
+    <div id="floor"><canvas id="arena" aria-label="The robots in the arena. Choose a robot to see what it senses."></canvas>
+      <canvas id="arena3d" tabindex="0" hidden aria-label="The robots in the arena, in 3D. The arrow keys turn the view, plus and minus zoom."></canvas>
+      <div id="camera" hidden><label id="follow-label" hidden><input id="follow" type="checkbox"> Follow robot</label><button id="reset-view" type="button">Reset view</button></div>
+      <p id="camera-help" hidden><span class="mouse">Drag to turn, scroll or pinch to zoom, right-drag to move</span><span class="touch">Drag sideways to turn, pinch to zoom</span></p>
+    </div>
     <div class="bar">
       <button id="play" type="button" aria-label="Pause"></button>
       <input id="time" type="range" min="0" max="1" step="any" value="0" aria-label="Time in the trial">
@@ -57,8 +61,9 @@
       <output id="moment-value"></output>
       <button id="latest" type="button">Latest</button>
     </div>
-    <div class="bar">
+    <div class="bar wrap">
       <button id="layout" type="button">New layout</button>
+      <div class="segmented" id="view" role="radiogroup" aria-label="View"></div>
       <label id="crowd-label">Robots in this trial <input id="crowd" type="number" min="1" max="40"></label>
     </div>
     <div class="bar" id="failures">
