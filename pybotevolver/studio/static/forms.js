@@ -1,0 +1,113 @@
+// The forms that write code. The server lists the tools and their fields, and makes the code.
+import { $, h } from './util.js';
+
+const applies = (p, values) => Object.entries(p.when || {}).every(([k, allowed]) => allowed.includes(values[k]));
+const defaults = params => Object.fromEntries(params.map(p => [p.key, p.default]));
+let count = 0;
+
+function setting(p, values, changed, names) {
+  const id = `field-${++count}`, value = values[p.key], set = v => { const old = values[p.key]; values[p.key] = v; changed(p, old); };
+  const help = p.help && h('p', { class: 'help', hidden: true, id: id + '-help' }, p.help);
+  const why = p.help && h('button', { type: 'button', class: 'why', 'aria-label': `About ${p.label}`, 'aria-expanded': 'false', 'aria-controls': id + '-help',
+    onclick: () => { help.hidden = !help.hidden; why.setAttribute('aria-expanded', String(!help.hidden)); } }, '?');
+  const wrap = (inTop, below) => h('div', { class: 'setting' }, h('div', { class: 'top' }, h('label', { htmlFor: id }, p.label), why, inTop), below, help);
+  if (p.type === 'switch') return wrap(h('input', { id, type: 'checkbox', checked: value, onchange: e => set(e.target.checked) }));
+  if (p.type === 'choice') return wrap(null, h('select', { id, onchange: e => set(p.options[e.target.selectedIndex].value) }, ...p.options.map(o => h('option', { selected: o.value === value }, o.label))));
+  if (p.type === 'variable') {
+    const list = [...new Set([...names(p.of), value])];
+    return wrap(null, h('select', { id, onchange: e => set(e.target.value) }, ...list.map(n => h('option', { value: n, selected: n === value }, n))));
+  }
+  if (p.type !== 'number') return wrap(null, h('input', { id, type: 'text', value: value ?? '', autocomplete: 'off', spellcheck: false, oninput: e => set(e.target.value) }));
+  if (p.max > 1000) return wrap(null, h('input', { id, type: 'number', min: p.min, max: p.max, step: p.step, value, onchange: e => {
+    e.target.value = Math.min(p.max, Math.max(p.min, Math.round(+e.target.value) || p.default)); set(+e.target.value); } }));
+  const text = v => p.unit ? `${v} ${p.unit}` : String(v), out = h('output', {}, text(value));
+  return wrap(out, h('input', { id, type: 'range', min: p.min, max: p.max, step: p.step, value, oninput: e => { out.textContent = text(+e.target.value); set(+e.target.value); } }));
+}
+
+const open = new Set();               // folded parts that the visitor has opened
+function settings(key, params, values, changed, names) {
+  const shown = params.filter(p => applies(p, values)), make = p => setting(p, values, changed, names), more = shown.filter(p => p.more);
+  return [...shown.filter(p => !p.more).map(make),
+    ...(more.length ? [h('details', { class: 'more', open: open.has(key), ontoggle: e => open[e.target.open ? 'add' : 'delete'](key) }, h('summary', {}, 'More settings'), ...more.map(make))] : [])];
+}
+
+// The setup of a Swarm Lab run: robot, task, training
+function setupFields(lab, setup, redraw) {
+  const task = id => lab.tasks.find(t => t.id === id), method = id => lab.methods.find(m => m.id === id);
+  const usable = lab.tasks.filter(t => t.params[setup.robot]);
+  const changeWorld = () => { if (!task(setup.task).params[setup.robot]) setup.task = lab.tasks.find(t => t.params[setup.robot]).id; setup.world = defaults(task(setup.task).params[setup.robot]); redraw(); };
+  const pick = (label, key, items, after) => setting({ key, label, type: 'choice', options: items.map(x => ({ value: x.id, label: x.name })) }, setup, after);
+  const m = method(setup.method), values = new Proxy({}, {
+    get: (_, k) => (k in setup.shared ? setup.shared : setup.training)[k],
+    set: (_, k, v) => { (k in setup.shared ? setup.shared : setup.training)[k] = v; return true; },
+  }), all = [...m.params, ...lab.shared];
+  return [
+    pick('Robot', 'robot', lab.robots, changeWorld), h('p', { class: 'soft' }, lab.robots.find(r => r.id === setup.robot).about),
+    pick('Task', 'task', usable, changeWorld), h('p', { class: 'soft' }, task(setup.task).about),
+    h('h3', {}, 'Swarm and arena'), ...settings('world', task(setup.task).params[setup.robot], setup.world, () => {}),
+    h('h3', {}, 'Training'),
+    pick('Method', 'method', lab.methods.filter(x => x.id !== 'rl' || lab.rl), () => { setup.training = defaults(method(setup.method).params); redraw(); }),
+    h('p', { class: 'soft' }, m.about + (lab.rl ? '' : ' For deep RL, install PyTorch: pip install torch.')),
+    ...settings('training', all, values, (p, old) => {
+      if (p.suits) { const usual = (c, q) => p.suits[c]?.[q.key] ?? q.default; for (const q of all) if (q !== p && values[q.key] === usual(old, q)) values[q.key] = usual(values[p.key], q); }
+      if (all.some(q => q.when && p.key in q.when)) redraw();
+    }),
+  ];
+}
+function newSetup(lab) {
+  const robot = lab.robots[0].id, t = lab.tasks[0], m = lab.methods[0];
+  return { robot, task: t.id, method: m.id, world: defaults(t.params[robot]), shared: defaults(lab.shared), training: defaults(m.params) };
+}
+
+// names(of): names in the notebook that hold an experiment or a result. submit(tool, values, run) writes the cell.
+export class Tools {
+  constructor(catalogue, { names, submit }) {
+    Object.assign(this, { catalogue, names, submit });
+    const groups = [...new Set(catalogue.tools.map(t => t.group))];
+    $('tool-list').append(...groups.flatMap(g => [h('h2', {}, g), ...catalogue.tools.filter(t => t.group === g).map(t =>
+      h('button', { type: 'button', class: 'tool', onclick: () => this.open(t.id) }, h('b', {}, t.name), h('span', {}, t.about)))]));
+    $('tool-form').addEventListener('submit', e => { e.preventDefault(); this.send(e.submitter?.value === 'run'); });
+  }
+  // cell: the one to change, or nothing to make a new one
+  open(id, cell = null) {
+    const given = cell?.metadata.studio.values;
+    this.tool = this.catalogue.tools.find(t => t.id === id);
+    this.cell = cell;
+    const taken = new Set(this.names('any'));
+    this.values = given ? structuredClone(given) : Object.fromEntries(this.tool.fields.map(f => {
+      if (f.type === 'setup') return [f.key, newSetup(this.catalogue.lab)];
+      if (f.type === 'variable') { const known = this.names(f.of); return [f.key, known.includes(f.default) && f.key === 'first' ? f.default : known.at(-1) ?? f.default]; }
+      if (f.type === 'name' && Object.keys(this.tool.makes).includes(f.key)) {     // do not write over another one
+        let name = f.default;
+        for (let k = 2; taken.has(name); k++) name = f.default + k;
+        return [f.key, name];
+      }
+      return [f.key, f.default];
+    }));
+    $('tool-list').hidden = true;
+    $('tool-form').hidden = false;
+    this.draw();
+    $('side').scrollTop = 0;
+    $('tool-form').querySelector('h2').focus();
+  }
+  close() { this.tool = null; $('tool-form').hidden = true; $('tool-list').hidden = false; }
+  draw() {
+    const t = this.tool, focus = document.activeElement?.closest?.('.setting')?.querySelector('label')?.textContent;
+    const again = () => this.draw();
+    const fields = t.fields.flatMap(f => f.type === 'setup' ? setupFields(this.catalogue.lab, this.values[f.key], again) : []);
+    const plain = settings('tool-' + t.id, t.fields.filter(f => f.type !== 'setup'), this.values, p => { if (t.fields.some(q => q.when && p.key in q.when)) again(); }, this.names);
+    this.wrong = h('p', { class: 'wrong', role: 'alert', hidden: true });
+    $('tool-form').replaceChildren(
+      h('button', { type: 'button', class: 'link', onclick: () => this.close() }, 'All tools'),
+      h('h2', { tabIndex: -1 }, t.name), h('p', { class: 'soft' }, t.about), ...plain, ...fields,
+      h('div', { class: 'go' }, this.wrong,
+        h('button', { type: 'submit', value: 'run', class: 'primary' }, this.cell ? 'Change and run' : 'Add and run'),
+        h('button', { type: 'submit', value: 'add' }, this.cell ? 'Change' : 'Add')));
+    if (focus) [...$('tool-form').querySelectorAll('.setting')].find(s => s.querySelector('label').textContent === focus)?.querySelector('select, input')?.focus();
+  }
+  async send(run) {
+    this.wrong.hidden = true;
+    try { await this.submit(this.tool, this.values, run, this.cell); this.close(); }
+    catch (e) { this.wrong.textContent = e.message; this.wrong.hidden = false; }
+  }
+}

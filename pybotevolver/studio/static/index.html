@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swarm Studio</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/studio.css">
+<script type="module" src="/static/studio.js"></script>
+</head>
+<body>
+<header>
+  <button id="side-toggle" type="button" aria-controls="side" aria-expanded="true">Tools</button>
+  <h1>Swarm Studio</h1>
+  <input id="name" aria-label="Name of the notebook" spellcheck="false" autocomplete="off">
+  <span id="saved" class="soft" role="status"></span>
+  <div id="actions">
+    <span id="state" role="status"></span>
+    <button id="run-all" type="button">Run all</button>
+    <button id="stop" type="button" disabled>Stop</button>
+    <button id="restart" type="button" title="Start Python again. Its variables are forgotten, the notebook stays.">Restart</button>
+  </div>
+</header>
+<div id="notice" role="alert" hidden><span></span><div></div></div>
+<main>
+  <aside id="side">
+    <div id="tabs" role="tablist" aria-label="Side panel">
+      <button role="tab" id="tab-tools" aria-controls="panel-tools" type="button">Add code</button>
+      <button role="tab" id="tab-variables" aria-controls="panel-variables" type="button">Variables</button>
+      <button role="tab" id="tab-files" aria-controls="panel-files" type="button">Notebooks</button>
+    </div>
+    <section role="tabpanel" id="panel-tools" aria-labelledby="tab-tools">
+      <div id="tool-list"></div>
+      <form id="tool-form" hidden></form>
+    </section>
+    <section role="tabpanel" id="panel-variables" aria-labelledby="tab-variables" hidden>
+      <p id="variables-empty" class="soft">Run a cell. What it makes is listed here.</p>
+      <dl id="variables"></dl>
+    </section>
+    <section role="tabpanel" id="panel-files" aria-labelledby="tab-files" hidden>
+      <button id="new" type="button" class="wide">New notebook</button>
+      <h2>Learn from an example</h2>
+      <ul id="examples" class="files"></ul>
+      <h2>Your notebooks</h2>
+      <ul id="notebooks" class="files"></ul>
+      <h2>This notebook</h2>
+      <p class="links"><a id="download" download>Download for Jupyter or Colab</a><a id="script" download>Download as a Python file</a>
+        <button id="clear" type="button" class="link">Clear all results</button><button id="delete" type="button" class="link">Delete this notebook</button></p>
+      <p class="soft" id="folder"></p>
+    </section>
+  </aside>
+  <div id="notebook" aria-label="Notebook"></div>
+</main>
+</body>
+</html>

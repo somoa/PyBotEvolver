@@ -23,6 +23,10 @@ One more [breaks robots](notebooks/failures_colab.ipynb) halfway through a task 
 task, train it with evolution or deep reinforcement learning, and watch the robots learn. No
 programming needed. See [`docs/web.md`](docs/web.md).
 
+**Or program in a notebook:** `pybotevolver studio` opens the Swarm Studio, where you write Python and
+see the robots and learning curves under your code. Its tools write starter code for you. See
+[`docs/studio.md`](docs/studio.md).
+
 **Documentation:** the full user manual is in [`docs/`](docs/index.md): installation, a
 step-by-step tutorial, the experiment file format, every component and parameter, 3D
 worlds, the Python API and how to add your own tasks.

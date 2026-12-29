@@ -13,6 +13,7 @@
     pybotevolver export   output_folder [--format aseba|python|c] [--output FILE]
     pybotevolver compare  "Evolution=a.conf" "Deep RL=b.conf" --runs 10 --output FOLDER
     pybotevolver web      [--host 0.0.0.0] [--port 8000]
+    pybotevolver studio   [folder] [--port 8001]
 """
 from __future__ import annotations
 
@@ -338,6 +339,14 @@ def cmd_compare(a):
     print(f"Report: {os.path.join(res.folder, 'report.html')}")
 
 
+def cmd_studio(a):
+    from .studio.server import serve
+    try:
+        serve(a.folder, a.host, a.port, open_browser=not a.no_browser)
+    except OSError as e:
+        raise SystemExit(f"Cannot start the Swarm Studio: {e}")
+
+
 def cmd_web(a):
     from .web.server import serve
     try:
@@ -351,7 +360,7 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # legacy usage: pybotevolver experiment.conf  ==  pybotevolver evolve experiment.conf
     if argv and argv[0] not in ("evolve", "view", "posteval", "failures", "map", "network", "info", "bench", "convert", "train-rl", "export",
-                                 "compare", "web", "-h", "--help"):
+                                 "compare", "web", "studio", "-h", "--help"):
         argv = ["evolve"] + argv
     p = argparse.ArgumentParser(prog="pybotevolver", description="Evolve controllers for swarm robots.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -478,6 +487,14 @@ def main(argv=None):
     w.add_argument("--max-minutes", type=float, default=30, help="longest training time per run, 0 for no limit")
     w.add_argument("--no-browser", action="store_true", help="do not open the browser")
     w.set_defaults(fn=cmd_web)
+
+    t = sub.add_parser("studio", help="open notebooks for programming swarms in the browser")
+    t.add_argument("folder", nargs="?", default="studio", help="where the notebooks are (default: studio)")
+    t.add_argument("--host", default="127.0.0.1", help="address to listen on. With any other than the default, whoever gets "
+                                                       "the printed address can run programs on this computer")
+    t.add_argument("--port", type=int, default=8001)
+    t.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    t.set_defaults(fn=cmd_studio)
 
     a = p.parse_args(argv)
     a.fn(a)
