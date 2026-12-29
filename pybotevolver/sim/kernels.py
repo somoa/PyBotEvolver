@@ -593,12 +593,12 @@ def _graph_step_py(v, weights, sources, counts, first, H):
                 acc = 0.0
                 for k in range(counts[e, r]):
                     acc += weights[e, r, k] * v[e, n, sources[e, r, k]]
-                v[e, n, first + r] = 1.0 / (1.0 + math.exp(-acc))
+                v[e, n, first + r] = 1.0 / (1.0 + math.exp(min(-acc, 500.0)))
             for c in range(C):
                 acc = 0.0
                 for k in range(counts[e, H + c]):
                     acc += weights[e, H + c, k] * v[e, n, sources[e, H + c, k]]
-                out[c] = 1.0 / (1.0 + math.exp(-acc))
+                out[c] = 1.0 / (1.0 + math.exp(min(-acc, 500.0)))
             for c in range(C):                   # together, so that outputs see each other's previous value
                 v[e, n, first + H + c] = out[c]
 

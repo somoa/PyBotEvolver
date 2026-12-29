@@ -100,6 +100,18 @@ def set_group_policy(config: Config, group: str, policy: Args) -> None:
         ctrl.set("groups", groups)
 
 
+def _saved_in(config: Config, folder: str) -> Config:
+    """A copy of ``config`` that still finds its plugins and policy files when it is saved in ``folder``."""
+    from ..controllers.policies import move_policy_files
+    from ..registry import absolute_plugins
+    config = config.copy()
+    plugins = absolute_plugins(config)
+    if plugins:
+        config["--plugins"] = ",".join(plugins)
+    move_policy_files(config, folder)
+    return config
+
+
 def _sb3_model(rl: Args, env, seed: int, folder: Optional[str]):
     from ..controllers.policies import sb3_algorithm
     from torch import nn
@@ -136,6 +148,10 @@ def _sb3_callback(log: _Log, group: str, folder: Optional[str], checkpoint: int,
             super().__init__()
             self.next_checkpoint = checkpoint
 
+        def _on_training_start(self) -> None:
+            if checkpoint:      # alternating trains the same model again in every round
+                self.next_checkpoint = (self.num_timesteps // checkpoint + 1) * checkpoint
+
         def _on_step(self) -> bool:
             dones = self.locals.get("dones")
             if dones is not None and np.all(dones):
@@ -144,7 +160,7 @@ def _sb3_callback(log: _Log, group: str, folder: Optional[str], checkpoint: int,
                 log.episode(self.num_timesteps + offset(), sim.last_fitness, sim.last_returns, group)
             if checkpoint and folder and self.num_timesteps >= self.next_checkpoint:
                 self.model.save(os.path.join(folder, "policies", "checkpoints", f"{group}_{self.num_timesteps}.zip"))
-                self.next_checkpoint += checkpoint
+                self.next_checkpoint = (self.num_timesteps // checkpoint + 1) * checkpoint
             return True
 
     return Callback()
@@ -169,7 +185,9 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
     learn = [x for x in learn.split(";") if x] if learn else None
     if folder:
         os.makedirs(os.path.join(folder, "policies", "checkpoints" if checkpoint else ""), exist_ok=True)
+        config = _saved_in(config, folder)
         config.save(os.path.join(folder, "_arguments.conf"))
+        config.source = os.path.join(folder, "_arguments.conf")
 
     probe = RobotSimulation(config, worlds=1, learn=learn)
     groups = probe.learn
@@ -251,7 +269,7 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
             if checkpoint and folder and t.num_timesteps >= next_cp[0]:
                 for g in groups:
                     t.save(g, os.path.join(folder, "policies", "checkpoints", f"{g}_{t.num_timesteps}.pt"))
-                next_cp[0] += checkpoint
+                next_cp[0] = (t.num_timesteps // checkpoint + 1) * checkpoint
             return True
 
         trainer_obj.learn(timesteps, callback=cb)

@@ -136,7 +136,10 @@ class Args:
         v = self.str(key)
         if v is None or v == "":
             return default  # type: ignore[return-value]
-        return int(float(v)) if "." in v else int(v)
+        try:
+            return int(v)
+        except ValueError:          # 10.0 or 1e6
+            return int(float(v))
 
     def bool(self, key: str, default: bool = False) -> bool:
         v = self.str(key)
@@ -199,6 +202,8 @@ class Args:
                 lines.append(f"{tab * indent}{k}=(")
                 lines.append(v.pretty(indent + 1))
                 lines.append(f"{tab * indent}){sep}")
+            elif isinstance(v, Args):
+                lines.append(f"{tab * indent}{k}=({v.to_string()}){sep}")
             elif v == "":
                 lines.append(f"{tab * indent}{k}{sep}")
             elif isinstance(v, str) and _needs_parens(v):
@@ -265,7 +270,8 @@ class Config:
 
     def __setitem__(self, key: str, value: Union[Args, str, Mapping]) -> None:
         if isinstance(value, str):
-            value = "".join(value.split())  # as in .conf files, whitespace is not significant
+            # as in .conf files, whitespace is not significant, except in the name of the output folder
+            value = value.strip() if self._norm(key) == "--output" else "".join(value.split())
         if not isinstance(value, Args):
             value = Args(value) if not isinstance(value, (int, float)) else Args(str(value))
         self.sections[self._norm(key)] = value
@@ -314,6 +320,8 @@ class Config:
             d = a.to_dict()
             if len(d) == 1 and list(d.values())[0] == "" and "=" not in a.raw:
                 out[name] = scalar(list(d.keys())[0])  # plain value such as --output runs/x
+            elif len(d) > 1 and all(v == "" for v in d.values()):
+                out[name] = list(d)                    # list of names such as --plugins a.py,b.py
             else:
                 out[name] = convert(d)
         return out
@@ -385,7 +393,7 @@ def parse_conf_string(text: str, source: Optional[str] = None) -> Config:
     for key, parts in order:
         if not parts:
             raise ValueError(f"{key} misses an argument")
-    order = [(k, "".join(p)) for k, p in order]  # type: ignore[misc]
+    order = [(k, (" " if k == "--output" else "").join(p)) for k, p in order]  # type: ignore[misc]
 
     for key, val in order:
         val = val.replace(",)", ")").rstrip(",")
@@ -428,6 +436,6 @@ def config_from_dict(data: Mapping[str, Any], source: Optional[str] = None) -> C
             cfg[k] = Args(v)
         else:
             a = Args()
-            a.raw = str(v)
+            a.raw = str(_from_python(v))
             cfg[k] = a
     return cfg

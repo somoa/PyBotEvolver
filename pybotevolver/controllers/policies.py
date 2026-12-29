@@ -109,6 +109,34 @@ def parse_groups(args: Args, n_robots: int) -> List[RobotGroup]:
     return groups
 
 
+def move_policy_files(config, folder: str) -> None:
+    """Rewrite the policy files that ``config`` names relative to its own folder, so that a copy of it
+    saved in ``folder`` finds them too. ``config.source`` stays as it is."""
+    ctrl = config.get("--controllers")
+    if ctrl is None:
+        return
+    base = os.path.dirname(os.path.abspath(config.source)) if config.source else os.getcwd()
+
+    def move(args: Args) -> bool:
+        policy = args.sub("policy")
+        file = policy.str("file") if policy is not None else None
+        if not file or os.path.isabs(file):
+            return False
+        path = os.path.join(base, file)
+        try:                                    # relative, so that both folders can be moved together
+            path = os.path.relpath(path, folder)
+        except ValueError:                      # on another drive
+            pass
+        policy.set("file", path.replace(os.sep, "/"))
+        args.set("policy", policy)
+        return True
+
+    groups = ctrl.sub("groups")
+    if move(ctrl) | any([move(groups.sub(name)) for name in groups or []]):
+        if groups is not None:
+            ctrl.set("groups", groups)
+
+
 # ----------------------------------------------------------------------------- policies
 class Policy:
     """Maps network inputs to network outputs for the robots of one group.
@@ -404,6 +432,8 @@ class PolicyController(Controller):
             if color:
                 from ..sim.robots import COLORS
                 world.body_color[:, g.index] = COLORS.get(color.lower(), (0, 0, 0))
+        #: robots of no group: nobody drives them
+        self.idle = ~np.any([g.mask for g in self.groups], axis=0)
         self._external: Dict[str, np.ndarray] = {}
         self.last_obs: Optional[np.ndarray] = None
         self.reset()
@@ -479,3 +509,7 @@ class PolicyController(Controller):
         for o in self.outputs:
             o.apply(y[..., k:k + o.n])
             k += o.n
+        if self.idle.any():
+            idle = np.broadcast_to(self.idle, (self.world.E, self.world.N))
+            for a in self.robot.actuators:
+                a.switch_off(idle)

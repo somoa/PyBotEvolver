@@ -81,6 +81,15 @@ def resolve_plugin_path(entry: str, base: str) -> str:
     return os.path.join(base, entry)
 
 
+def absolute_plugins(config) -> list:
+    """The ``--plugins`` of an experiment with the files as absolute paths, for a copy in another folder.
+    Paths with spaces cannot be written in an experiment file, so those entries stay as they are."""
+    import os
+    base = os.path.dirname(os.path.abspath(config.source)) if config.source else os.getcwd()
+    full = [resolve_plugin_path(e, base) if e.endswith(".py") else e for e in plugin_entries(config)]
+    return [e if len(path.split()) > 1 else path for e, path in zip(plugin_entries(config), full)]
+
+
 def load_plugins(config) -> None:
     """Import the user modules named in the ``--plugins`` section so that the
     components they register can be used in the experiment.
@@ -92,14 +101,16 @@ def load_plugins(config) -> None:
     import importlib.util
     import os
     import sys
+    import zlib
 
     base = os.path.dirname(os.path.abspath(config.source)) if getattr(config, "source", None) else os.getcwd()
     for entry in plugin_entries(config):
-        if entry in _plugins_loaded:
+        path = resolve_plugin_path(entry, base) if entry.endswith(".py") else None
+        if (path or entry) in _plugins_loaded:
             continue
-        if entry.endswith(".py"):
-            path = resolve_plugin_path(entry, base)
-            name = "pybotevolver_plugin_" + os.path.splitext(os.path.basename(path))[0]
+        if path:
+            # files with the same name in two folders are two plugins
+            name = f"pybotevolver_plugin_{os.path.splitext(os.path.basename(path))[0]}_{zlib.crc32(path.encode()):08x}"
             spec = importlib.util.spec_from_file_location(name, path)
             if spec is None or spec.loader is None:
                 raise ImportError(f"Cannot load plugin {entry}")
@@ -110,4 +121,4 @@ def load_plugins(config) -> None:
             if base not in sys.path:
                 sys.path.insert(0, base)
             importlib.import_module(entry)
-        _plugins_loaded.add(entry)
+        _plugins_loaded.add(path or entry)

@@ -18,26 +18,19 @@ import re
 from typing import List, Optional, Tuple
 
 from ..config import Config
+from ..registry import absolute_plugins
 
 
 class DiskStorage:
     def __init__(self, output: str, config: Config):
         self.output = output
         self.config = config.copy()
-        self._absolute_plugins()
+        plugins = absolute_plugins(config)      # the saved configurations live in another folder
+        if plugins:
+            self.config["--plugins"] = ",".join(plugins)
         os.makedirs(os.path.join(output, "populations"), exist_ok=True)
         os.makedirs(os.path.join(output, "show_best"), exist_ok=True)
         self.fitness_log = os.path.join(output, "_fitness.log")
-
-    def _absolute_plugins(self) -> None:
-        """Saved configurations live in another folder: store plugin files as absolute paths."""
-        from ..registry import plugin_entries, resolve_plugin_path
-        entries = plugin_entries(self.config)
-        if not entries:
-            return
-        base = os.path.dirname(os.path.abspath(self.config.source)) if self.config.source else os.getcwd()
-        fixed = [resolve_plugin_path(e, base) if e.endswith(".py") else e for e in entries]
-        self.config["--plugins"] = ",".join(fixed)
 
     def start(self, resume: bool = False) -> None:
         cfg = self.config.copy()
@@ -45,7 +38,7 @@ class DiskStorage:
         if pop is not None:
             for k in ("load", "showbest", "parentfolder"):
                 pop.remove(k)
-        cfg.save(os.path.join(self.output, "_arguments.conf"))
+        self._save(cfg, os.path.join(self.output, "_arguments.conf"))
         if not resume or not os.path.exists(self.fitness_log):
             with open(self.fitness_log, "w") as f:
                 f.write("# Evolution started on " + datetime.datetime.now().strftime("%Y/%m/%d %H:%M:%S") + "\n")
@@ -77,6 +70,12 @@ class DiskStorage:
             cfg["--population"] = value + ("," + text if text else "")
         else:
             cfg["--population"] = value
+        self._save(cfg, path)
+
+    @staticmethod
+    def _save(cfg: Config, path: str) -> None:
+        from ..controllers.policies import move_policy_files
+        move_policy_files(cfg, os.path.dirname(path))
         cfg.save(path)
 
 

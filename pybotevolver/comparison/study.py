@@ -20,7 +20,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 import numpy as np
 
-from ..config import Config, load_config, parse_conf_string
+from ..config import Config, load_config
+from ..registry import absolute_plugins
 from .results import Results, write_json
 
 #: sections that belong to a method. All the others describe the world, which is the same for everybody.
@@ -36,12 +37,6 @@ def split_method(text: str) -> Tuple[str, str, str]:
     return name.strip() or os.path.splitext(os.path.basename(path))[0], path.strip(), extra[0] if extra else ""
 
 
-def _absolute_plugins(cfg: Config) -> List[str]:
-    from ..registry import plugin_entries, resolve_plugin_path
-    base = os.path.dirname(os.path.abspath(cfg.source)) if cfg.source else os.getcwd()
-    return [resolve_plugin_path(e, base) if e.endswith(".py") else e for e in plugin_entries(cfg)]
-
-
 def test_config(cfg: Config, world: Config) -> Config:
     """``cfg`` with its robots and controllers in the environment, and with the fitness, of ``world``."""
     out = cfg.copy()
@@ -52,8 +47,8 @@ def test_config(cfg: Config, world: Config) -> Config:
         if k not in OWN:
             out[k] = v.copy()
     out["--random-seed"] = str(world.random_seed)
-    plugins = _absolute_plugins(cfg)
-    plugins += [p for p in _absolute_plugins(world) if p not in plugins]
+    plugins = absolute_plugins(cfg)
+    plugins += [p for p in absolute_plugins(world) if p not in plugins]
     if plugins:
         out["--plugins"] = ",".join(plugins)
     return out
@@ -123,7 +118,7 @@ def _prepare(methods: Mapping[str, Config], experience: Union[int, str, None]) -
             cfg["--population"] = Args("classname=MuLambdaPopulation")
         for section in ("--output", "--executor"):       # each run gets its own folder and one core
             cfg.sections.pop(section, None)
-        plugins = _absolute_plugins(cfg)
+        plugins = absolute_plugins(cfg)
         if plugins:
             cfg["--plugins"] = ",".join(plugins)
         try:

@@ -30,6 +30,7 @@ class RobotHeadingSensor(Sensor):
     standard deviation, in degrees, of the error in each neighbour's heading."""
 
     nn_values = 2
+    limits = (-1.0, 1.0)
 
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)

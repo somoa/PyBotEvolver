@@ -165,25 +165,18 @@ class TwoNestForageEnvironment(Environment):
         else:
             self.n_prey = args.int("amountfood", 20)
 
-    def _random_positions(self, n_worlds_or_e, draw) -> np.ndarray:
-        """Rejection-sample positions inside the forage radius but outside both nests."""
-        pos = None
-        out = None
-        todo = None
-        while True:
-            u = draw(todo)
+    def _random_positions(self, draw) -> np.ndarray:
+        """Rejection-sample positions inside the forage radius but outside both nests. Every call of
+        ``draw`` gives new random numbers for all the positions, (..., 2)."""
+        out, bad = None, None
+        while bad is None or np.any(bad):
+            u = draw()
             radius = u[..., 0] * self.forage_limit
             angle = u[..., 1] * 2 * np.pi
             p = np.stack([radius * np.cos(angle), radius * np.sin(angle)], -1)
-            if out is None:
-                out = p
-                bad = self._in_nest(out)
-            else:
-                out[todo] = p
-                bad = self._in_nest(out)
-            if not np.any(bad):
-                return out
-            todo = bad
+            out = p if out is None else np.where(bad[..., None], p, out)
+            bad = self._in_nest(out)
+        return out
 
     def _in_nest(self, p: np.ndarray) -> np.ndarray:
         a = np.array([-self.nest_distance / 2, 0.0])
@@ -196,26 +189,13 @@ class TwoNestForageEnvironment(Environment):
         w.add_nests(np.array([[-self.nest_distance / 2, 0.0], [self.nest_distance / 2, 0.0]]),
                     self.nest_limit, team=[1, 2])
         w.allocate_prey(self.n_prey, self.PREY_RADIUS, self.PREY_MASS)
-        base = w.per_world_uniform((self.n_prey, 2))
-        rngs = w.setup_rngs()
-
-        def draw(todo):
-            if todo is None:
-                return base
-            out = np.empty((int(todo.sum()), 2))
-            idx = np.argwhere(todo)
-            for k, (e, p) in enumerate(idx):
-                out[k] = rngs[e].random(2)
-            return out
-
-        w.prey_pos[:] = self._random_positions(w.E, draw)
+        w.prey_pos[:] = self._random_positions(lambda: w.per_world_uniform((self.n_prey, 2)))
         w.prey_active[:] = True
         self.foraged_a = self.counter("foraged_a")
         self.foraged_b = self.counter("foraged_b")
 
     def _respawn(self, e: np.ndarray) -> np.ndarray:
-        return self._random_positions(len(e), lambda todo: self.world.rng.random(
-            (len(e), 2) if todo is None else (int(todo.sum()), 2)))
+        return self._random_positions(lambda: self.world.rng.random((len(e), 2)))
 
     def update(self) -> None:
         w = self.world

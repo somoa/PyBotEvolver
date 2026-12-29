@@ -159,8 +159,8 @@ class MultiGroupPPO:
             buf[name] = dict(obs=np.zeros((T, g.n_agents, n_in), np.float32),
                              act=np.zeros((T, g.n_agents, n_out), np.float32),
                              logp=np.zeros((T, g.n_agents), np.float32), val=np.zeros((T, g.n_agents), np.float32),
-                             rew=np.zeros((T, g.n_agents), np.float32), mask=np.zeros((T, g.n_agents), bool))
-        dones = np.zeros(T, bool)
+                             rew=np.zeros((T, g.n_agents), np.float32), mask=np.zeros((T, g.n_agents), bool),
+                             end=np.zeros((T, g.n_agents), bool))
         episodes = []
         for t in range(T):
             actions = {}
@@ -179,19 +179,21 @@ class MultiGroupPPO:
             obs, rew, done, info = sim.step(actions)
             for name, g in self.groups.items():
                 r = rew[name].reshape(-1)
+                alive = sim.active(name).reshape(-1)
+                buf[name]["end"][t] = done | ~alive
                 if done:  # time limit: bootstrap from the value of the final state
                     with torch.no_grad():
-                        r = r + self.gamma * g.model.value(torch.as_tensor(obs[name].reshape(g.n_agents, -1))).numpy()
+                        v = g.model.value(torch.as_tensor(obs[name].reshape(g.n_agents, -1))).numpy()
+                    r = r + self.gamma * np.where(alive, v, 0.0)
                 buf[name]["rew"][t] = r
-            dones[t] = done
             self.num_timesteps += sum(g.n_agents for g in self.groups.values())
             if done:
                 episodes.append(info)
                 obs = sim.reset()
             self._obs = obs
-        return buf, dones, episodes
+        return buf, episodes
 
-    def _update(self, g: _Group, b, dones) -> Dict[str, float]:
+    def _update(self, g: _Group, b) -> Dict[str, float]:
         T = self.n_steps
         with torch.no_grad():
             last_v = g.model.value(torch.as_tensor(self._obs[g.name].reshape(g.n_agents, -1))).numpy()
@@ -199,7 +201,7 @@ class MultiGroupPPO:
         gae = np.zeros(g.n_agents, np.float32)
         for t in reversed(range(T)):
             next_v = last_v if t == T - 1 else b["val"][t + 1]
-            nonterminal = 0.0 if dones[t] else 1.0
+            nonterminal = 1.0 - b["end"][t].astype(np.float32)      # over for everybody, or for robots taken out of the trial
             delta = b["rew"][t] + self.gamma * next_v * nonterminal - b["val"][t]
             gae = delta + self.gamma * self.lam * nonterminal * gae
             adv[t] = gae
@@ -246,10 +248,10 @@ class MultiGroupPPO:
         dicts); returning False stops training."""
         start = time.time()
         while self.num_timesteps < total_timesteps:
-            buf, dones, episodes = self._collect()
+            buf, episodes = self._collect()
             for name, g in self.groups.items():
                 g.model.train()
-                self._update(g, buf[name], dones)
+                self._update(g, buf[name])
             if self.verbose and episodes:
                 fit = np.mean([e["fitness"].mean() for e in episodes if "fitness" in e]) if any(
                     "fitness" in e for e in episodes) else float("nan")

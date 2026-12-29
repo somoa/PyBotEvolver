@@ -303,7 +303,8 @@ class NEATPopulation(Population):
         n[np.argsort(n - exact, kind="stable")[:self.size - n.sum()]] += 1
         home = next(k for k, s in enumerate(alive) if champion in s.members)
         if n[home] == 0:                        # the best genome is never lost
-            n[home], n[np.argmax(n)] = 1, n.max() - 1
+            n[np.argmax(n)] -= 1
+            n[home] = 1
         return [(s, int(c)) for s, c in zip(alive, n)]
 
     def create_next_generation(self):
