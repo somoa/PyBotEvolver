@@ -5,8 +5,7 @@ results under them: the robots driving, the learning curve while it trains, scor
 If you do not know how to start, its **tools** write working code for you, which you can then change.
 
 ```bash
-pip install -e ".[web]"      # leave out [web] for evolution only: it installs PyTorch
-pip install matplotlib       # only for your own charts
+pip install -e ".[web]"      # [web] installs PyTorch and Matplotlib. Without it: evolution only, no charts of your own
 pybotevolver studio          # opens http://localhost:8001, and keeps the notebooks in the folder studio
 pybotevolver studio my-work  # another folder
 ```
