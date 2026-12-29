@@ -152,6 +152,7 @@ def describe_sensor(s) -> Dict[str, Any]:
         if s.world.dims == 3:
             angles = s.az3d
             levels = [("below", "level", "above")[int(np.sign(e)) + 1] for e in s.elevations]
+            d["elevations"] = np.round(s.elevations, 4).tolist()
         d.update(angles=[round(float(a), 4) for a in angles], opening=round(float(s.opening[0]), 4),
                  range=float(s.range[0]), layers=len(levels),
                  labels=[f"{_direction(a)} {levels[k % len(levels)]}".strip() for k, a in enumerate(angles)])
@@ -243,7 +244,7 @@ def record(cfg: Config, genome, seed: int, setup: Dict[str, Any], robots: Option
             x, y = w.nest_pos[0, 0]
             nest = dict(x=float(x), y=float(y), z=float(w.nest_z[0, 0]) if flies else 0, r=float(w.nest_radius[0, 0]))
         return dict(
-            frames=len(pose), seconds=w.steps * w.dt, robots=w.N, radius=w.robot_radius,
+            robot=setup["robot"], frames=len(pose), seconds=w.steps * w.dt, robots=w.N, radius=w.robot_radius,
             size=2 * w.boundary if flies else w.width, controllers=setup["shared"]["controllers"],
             nest=nest, food=float(w.prey_radius), **space, **fails,
             light=dict(x=float(w.light_pos[0, 0, 0]), y=float(w.light_pos[0, 0, 1]), r=float(w.light_radius[0, 0]))

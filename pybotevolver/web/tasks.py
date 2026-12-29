@@ -295,7 +295,7 @@ TASKS: List[Dict[str, Any]] = [
                "flies and how close things are, and has to get there without touching anything.",
          scoring="How much of the way to the target each robot has covered, plus 1 while it is inside the target, "
                  "averaged over the trial. Touching anything costs points.",
-         ideas=["Watch the side view. Do the robots fly over the balls, under them or between them?",
+         ideas=["Watch from the side. Do the robots fly over the balls, under them or between them?",
                 "Switch off the distance sensors and train again. How often do the robots touch something?",
                 "Test the trained controller with 10 robots. Do they get in each other's way at the target?"],
          params=_cross_params, robots=["crazyflie"]),

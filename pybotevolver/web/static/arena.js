@@ -1,4 +1,5 @@
-// Draws a recorded trial from above, flying robots also from the side, and plays it.
+// Plays a recorded trial, and draws it from above, flying robots also from the side. With `space`, an
+// Arena3D, it is drawn in 3D instead.
 const lerp = (a, b, t) => a + (b - a) * t;
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -10,6 +11,7 @@ export class Arena {
     this.rate = 4;
     this.playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.selected = -1;
+    this.space = null;
     this.onframe = () => {};
     this.onend = () => {};
     this.onselect = () => {};
@@ -37,9 +39,13 @@ export class Arena {
     if (!keepTime) this.t = 0;
     this.t = Math.min(this.t, data.seconds);
     if (this.selected >= data.robots) this.select(-1);
-    this.canvas.parentElement.style.setProperty('--shape', this.span() / this.tall());
+    this.fit();
     this.draw();
   }
+
+  look(space) { this.space = space; if (this.data) { this.fit(); this.draw(); } }     // in 3D, or flat with null
+
+  fit() { this.canvas.parentElement.style.setProperty('--shape', this.space ? 1.25 : this.span() / this.tall()); }
 
   advance(dt) {
     if (this.t >= this.data.seconds) { this.t = 0; this.onend(); }
@@ -98,21 +104,27 @@ export class Arena {
   ground() { return this.span() + 3 * this.wall() + this.data.ceiling; }
   tall() { return this.data.z ? this.ground() + 1.3 * this.wall() : this.span(); }
 
+  // where every robot and food item is now
+  things() {
+    const d = this.data, [i, u] = this.at(), now = u > 0.5 ? i + 1 : i, robots = [], food = [];
+    for (let n = 0; n < d.robots; n++) robots.push(this.robot(n));
+    for (let p = 0; p < d.prey; p++) {
+      const a = (i * d.prey + p) * 2, b = a + d.prey * 2, f = now === i ? a : b, at = d.prey_pos;
+      if (at[f] === 99999) continue;
+      const jump = Math.hypot(at[b] - at[a], at[b + 1] - at[a + 1]) > 200, t = jump ? now - i : u;
+      food.push({ x: lerp(at[a], at[b], t) / 1000, y: lerp(at[a + 1], at[b + 1], t) / 1000, z: d.z ? lerp(d.prey_z[a / 2], d.prey_z[b / 2], t) / 1000 : 0 });
+    }
+    return { robots, food, now };
+  }
+
   draw() {
+    if (this.space) { if (this.data) { this.space.draw(); this.onframe(); } return; }
     const cv = this.canvas, box = cv.clientWidth, dpr = devicePixelRatio || 1, d = this.data;
     if (!box || !d) return;
     const width = Math.round(box * dpr), height = Math.round(width * this.tall() / this.span());
     if (cv.width !== width || cv.height !== height) { cv.width = width; cv.height = height; }
     const g = cv.getContext('2d'), c = this.c, s = width / this.span(), half = d.size / 2, wall = this.wall();
-    const [i, u] = this.at(), now = u > 0.5 ? i + 1 : i;
-    const scene = { g, px: dpr / s, robots: [], food: [], now };
-    for (let n = 0; n < d.robots; n++) scene.robots.push(this.robot(n));
-    for (let p = 0; p < d.prey; p++) {
-      const a = (i * d.prey + p) * 2, b = a + d.prey * 2, f = now === i ? a : b, at = d.prey_pos;
-      if (at[f] === 99999) continue;
-      const jump = Math.hypot(at[b] - at[a], at[b + 1] - at[a + 1]) > 200, t = jump ? now - i : u;
-      scene.food.push({ x: lerp(at[a], at[b], t) / 1000, y: lerp(at[a + 1], at[b + 1], t) / 1000, z: d.z ? lerp(d.prey_z[a / 2], d.prey_z[b / 2], t) / 1000 : 0 });
-    }
+    const scene = { g, px: dpr / s, ...this.things() };
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, width, height);
 
