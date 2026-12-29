@@ -2,7 +2,7 @@
 
 The Swarm Lab is a web page for playing with evolution and deep reinforcement learning of
 swarm controllers. You choose a task, change its settings, press **Train** and watch the
-robots improve. It needs no programming.
+robots improve. It needs no programming. To write your own code, use the [Swarm Studio](studio.md).
 
 ```bash
 pip install -e ".[web]"      # leave out [web] for evolution only: it installs PyTorch

@@ -41,6 +41,7 @@ experiment file ──► simulator (robots, sensors, actuators, environment)
 | Understand the experiment file format | [Experiment files](experiment-files.md) |
 | Run, resume, replay and measure experiments | [Running experiments](running.md) |
 | Train and watch swarms in the browser, without programming | [Web app](web.md) |
+| Program swarms in a notebook, with tools that write starter code | [Notebooks](studio.md) |
 | Study flocking, dispersion, collective transport or predator-prey | [Swarm tasks](swarm-tasks.md) |
 | Test how well a swarm copes when robots break down | [Robot failures](failures.md) |
 | Use flying robots and 3D worlds | [3D worlds](3d.md) |
