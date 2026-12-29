@@ -28,10 +28,17 @@
       <button role="tab" id="tab-tools" aria-controls="panel-tools" type="button">Add code</button>
       <button role="tab" id="tab-variables" aria-controls="panel-variables" type="button">Variables</button>
       <button role="tab" id="tab-files" aria-controls="panel-files" type="button">Notebooks</button>
+      <button role="tab" id="tab-help" aria-controls="panel-help" type="button">Help</button>
     </div>
     <section role="tabpanel" id="panel-tools" aria-labelledby="tab-tools">
+      <div id="next"></div>
       <div id="tool-list"></div>
       <form id="tool-form" hidden></form>
+    </section>
+    <section role="tabpanel" id="panel-help" aria-labelledby="tab-help" hidden>
+      <input id="help-search" type="search" placeholder="Search, such as sense or light" aria-label="Search the help" autocomplete="off" spellcheck="false">
+      <div id="help-robots"></div>
+      <div id="help-list"></div>
     </section>
     <section role="tabpanel" id="panel-variables" aria-labelledby="tab-variables" hidden>
       <p id="variables-empty" class="soft">Run a cell. What it makes is listed here.</p>

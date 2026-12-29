@@ -50,6 +50,19 @@ settings** on such a cell opens the form again and writes the cell anew.
 | Chart | Matplotlib code for paths, scores or a measure during the trial |
 | Try several values | A loop that trains once for each value of a setting |
 
+The forms only offer what works with the experiment you choose. A robot without infrared sensors, for
+example, gets a wall sensor for the program that drives around, and no choice of infrared.
+
+## Help and suggestions
+
+* The **Help** tab lists everything you can use in a cell, with examples to add with one click. Its top shows
+  the sensors and motors of your robots. It also names the building blocks of experiment files.
+* **While you type**, the editor suggests names. `me.sense("` gives the sensors that your robots have, and
+  choosing a function such as `watch` also adds its import. Point at a name to read what it does.
+* **Under an error** there are suggestions when the Studio knows a likely fix. **Change and run** makes the change
+  for you. Ctrl+Z or Cmd+Z in the cell takes it back.
+* **What to do next**, above the tools, has ideas that fit what is in the notebook.
+
 ## The functions
 
 All are in `pybotevolver.studio`. They also work in Jupyter, where results are still pictures.
@@ -107,8 +120,8 @@ def follow_light(me):
 watch(by_hand(experiment, follow_light))
 ```
 
-`me` also has `motors`, `say`, `fly`, `pick`, `memory`, `number`, `time` and `random()`. Type
-`me.` in a cell or run `by_hand?` to read about them. A program is called robot by robot, so it runs more slowly
+`me` also has `motors`, `say`, `fly`, `pick`, `memory`, `number`, `time` and `random()`. The
+**Help** tab explains them. A program is called robot by robot, so it runs more slowly
 than a trained swarm.
 
 ## Files
@@ -135,7 +148,10 @@ Open only notebooks that you trust. Opening one runs nothing, but running its ce
 
 Tools are in `TOOLS` in `pybotevolver/studio/tools.py`: a form (`fields`) and a function that returns the code.
 The page needs no change. Everything that goes into the code must pass through `clean`, so that a name in a form
-cannot become code. `tests/test_studio.py` runs the code of every tool.
+cannot become code. An option can say in `needs` what an experiment must have, see `abilities` in `lab.py`. `tests/test_studio.py` runs the code of every tool.
+
+The Help tab and the suggestions of the editor come from `pybotevolver/studio/api.py`, and those under errors from
+`hints.py`. A test fails when something public is missing in the help, or an example in it does not run.
 
 The editor is [CodeMirror](https://codemirror.net) (MIT licence), kept in one file. To build it again, with Node.js:
 

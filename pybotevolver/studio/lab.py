@@ -278,6 +278,7 @@ def with_sensor(experiment: Config, sensor: Union[str, Callable], values: int = 
 WORDS = {"light": "LightTypeSensor", "robots": "RobotSensor", "food": "PreySensor", "nest": "NestSensor", "walls": "WallRaySensor",
          "carrying": "PreyCarriedSensor", "speed": "CrazyflieVelocitySensor"}
 INFRARED = ("ThymioProximitySensor", "EPuckProximitySensor", "CrazyflieRangerSensor")
+FRIENDLY = {**{v: k for k, v in WORDS.items()}, **{x: "infrared" for x in INFRARED}}
 
 
 class Reading(list):
@@ -353,7 +354,27 @@ class Me:
         self._set("PreyPickerActuator", (1 if on else 0,), signed=False)
 
 
+SENSES = [*WORDS, "infrared"]
 PROGRAMS: List[Callable] = []
+
+ACTUATORS = {"TwoWheelActuator": "wheels", "KilobotMotorActuator": "motors", "MultirotorActuator": "fly", "PreyPickerActuator": "pick"}
+
+
+def abilities(experiment: Config) -> List[str]:
+    """What there is in an experiment, so that the tools only offer code that works with it: the names of the sensors
+    (for ``me.sense``) and of the actuators (``wheels``, ``motors``, ``fly``, ``pick``), ``a light``, ``a nest`` and
+    ``some food`` in the world, ``deliveries`` if delivered food is counted, and ``evolution``."""
+    from ..experiment import make_simulator
+    sim = make_simulator(experiment, seeds=[1])
+    world, robot = sim.world, sim.robot
+    out = {FRIENDLY.get(type(s).__name__, type(s).__name__) for s in robot.sensors}
+    out |= {ACTUATORS.get(type(a).__name__, type(a).__name__) for a in robot.actuators}
+    out |= {what for what, there in (("a light", world.light_pos.shape[1]), ("a nest", world.nest_pos.shape[1]),
+                                     ("some food", world.carrying.size and world.prey_pos.shape[1]),
+                                     ("deliveries", "foraged" in world.stats)) if there}
+    if experiment.get("--rl") is None and experiment.get("--population") is not None:
+        out.add("evolution")
+    return sorted(out)
 
 
 @register("controller")
@@ -391,10 +412,10 @@ class ProgramController(Controller):
             wanted = {WORDS.get(word, word).lower()} | ({x.lower() for x in INFRARED} if word == "infrared" else set())
             k = next((i for i, kind in enumerate(kinds) if kind.lower() in wanted), None)
             if k is None:
-                friendly = {v: w for w, v in WORDS.items()}
-                friendly.update({x: "infrared" for x in INFRARED})
-                raise ValueError(f"This robot has no sensor called {name!r}. It has: "
-                                 f"{', '.join(friendly.get(x, x) for x in kinds) or 'no sensors'}")
+                has = [FRIENDLY.get(x, x) for x in kinds]
+                e = ValueError(f"This robot has no sensor called {name!r}. It has: {', '.join(has) or 'no sensors'}")
+                e.sensor = (str(name), has)         # for hints.py
+                raise e
             self._found[name] = k
         return k
 

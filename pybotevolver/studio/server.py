@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from ..web import server as lab
 from ..web import tasks
+from . import api as reference
 from . import files, tools
 from .files import FileError, Folder
 
@@ -250,7 +251,7 @@ class App:
             return self.kernels.setdefault(name, KernelProcess(self.folder.path))
 
     def catalogue(self):
-        return dict(tools=tools.catalogue(), lab=dict(tasks.catalogue(), rl=self.rl), words=component_words(),
+        return dict(tools=tools.catalogue(), api=reference.catalogue(), lab=dict(tasks.catalogue(), rl=self.rl), words=component_words(),
                     examples=files.examples(), folder=self.folder.path)
 
     def notebooks(self):

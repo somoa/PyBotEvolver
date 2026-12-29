@@ -3,9 +3,10 @@ import { $, h, api, icon, store, duration, PLAY, STOP } from './util.js';
 import { codeEditor } from './editor.js';
 import { markdown } from './text.js';
 import { output } from './results.js';
-import { Tools } from './forms.js';
+import { Tools, fits } from './forms.js';
+import { Help, nextSteps } from './help.js';
 
-let catalogue, tools;
+let catalogue, tools, reference;
 let book = null;                         // {name, version, metadata}
 let cells = [];                          // in order
 let current = null;                      // the cell that new ones go under
@@ -78,6 +79,18 @@ class Cell {
     for (const [o, v] of this.views) if (!this.outputs.includes(o)) { v.dom.remove(); this.views.delete(o); }
     for (const o of this.outputs) if (!this.views.has(o)) { const v = output(o, fresh, markdown); this.views.set(o, v); this.box.append(v.dom); }
     this.box.hidden = !this.outputs.length;
+    this.hints?.remove(); this.hints = null;
+  }
+  suggest(hints, error) {                // under an error: what to try
+    const items = hints.map(x => h('li', {}, h('span', {}, x.text), x.code && h('button', { type: 'button', onclick: () => { this.editor.set(x.code); run([this]); } }, 'Change and run')));
+    const missing = error.name === 'NameError' && error.value.match(/^name '(\w+)'/)?.[1];
+    const maker = missing && cells.find(c => c !== this && c.kind === 'code' && new RegExp(`^(${missing}\\s*=|(def|class)\\s+${missing}\\b)`, 'm').test(c.source));
+    if (maker) items.unshift(h('li', {}, h('span', {}, `Another cell makes ${missing}, but it has not run since Python started.`), h('button', { type: 'button', onclick: () => run([maker, this]) }, 'Run both')));
+    const line = this.source.split('\n')[error.line - 1], known = line && error.name !== 'NameError' ? reference.mentioned(line) : null;
+    if (known) items.push(h('li', {}, h('span', {}, `How ${known.name} works`), h('button', { type: 'button', onclick: () => { tab('help'); reference.show(known.name); } }, 'Open help')));
+    if (!items.length) return;
+    this.hints = h('div', { class: 'hints' }, h('b', {}, 'Suggestions'), h('ul', {}, ...items));
+    this.box.querySelector('.wrong-box:last-child')?.append(this.hints);
   }
   refresh(o) {
     const v = this.views.get(o);
@@ -161,7 +174,7 @@ function happened(e) {
   }
   if (e.type === 'error') {
     c.outputs.push({ output_type: 'error', ename: e.name, evalue: e.value, traceback: e.traceback ? [e.traceback] : [] });
-    c.draw(true); c.editor.mark(e.line);
+    c.draw(true); c.editor.mark(e.line); c.suggest(e.hints || [], e);
   }
   if (c.follow && ['stream', 'display', 'error'].includes(e.type)) { c.follow = false; requestAnimationFrame(() => c.box.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); }
   if (e.type === 'done') { c.set('idle'); if (e.seconds != null) c.took.textContent = duration(e.seconds); }
@@ -201,7 +214,10 @@ async function listen(since) {
 const help = {
   words: [],
   complete: async code => { try { return (await api(path('/complete'), 'POST', { code })).names || []; } catch { return []; } },
-  inspect: async code => { try { return (await api(path('/inspect'), 'POST', { code })).text || ''; } catch { return ''; } },
+  senses: code => reference.senses(code),
+  members: (object, code) => reference.members(object, code),
+  functions: () => reference.functions(),
+  inspect: async code => { const known = reference.explain(code); if (known) return known; try { return (await api(path('/inspect'), 'POST', { code })).text || ''; } catch { return ''; } },
 };
 
 // ---------------------------------------------------------------- saving
@@ -296,7 +312,7 @@ $('restart').addEventListener('click', guard(() => api(path('/restart'), 'POST',
 
 // ---------------------------------------------------------------- side panel
 function tab(name) {
-  for (const t of ['tools', 'variables', 'files']) {
+  for (const t of ['tools', 'variables', 'files', 'help']) {
     $('tab-' + t).setAttribute('aria-selected', String(t === name)); $('tab-' + t).tabIndex = t === name ? 0 : -1; $('panel-' + t).hidden = t !== name;
   }
   side(true);
@@ -310,6 +326,7 @@ $('tabs').addEventListener('keydown', e => {
 });
 function drawVariables() {
   $('variables-empty').hidden = variables.length > 0;
+  suggestNext();
   $('variables').replaceChildren(...variables.flatMap(([name, kind, about]) => [h('dt', {}, name, h('span', {}, kind)), h('dd', {}, about)]));
 }
 
@@ -321,6 +338,23 @@ function names(of) {
   return [...new Set([...known, ...out])];
 }
 
+// ideas for what to do now, above the tools; and what the robots of the newest experiment have, in the help
+function suggestNext() {
+  if (!tools) return;
+  const steps = nextSteps(names, abilities);
+  $('next').replaceChildren(...(steps.length ? [h('h2', {}, 'What to do next'), ...steps.map(s =>
+    h('button', { type: 'button', class: 'tool', onclick: () => tools.open(s.tool, null, s.values) }, h('b', {}, s.title), h('span', {}, s.why)))] : []));
+  reference.robots(names('experiment').map(n => [n, abilities(n)]));
+}
+
+// what there is in the experiment behind a name (see lab.abilities), or null if nobody knows yet
+function abilities(name, depth = 0) {
+  const known = variables.find(v => v[0] === name)?.[3];
+  if (known || depth > 9) return known || null;
+  const made = cells.findLast(c => c.metadata.studio?.makes?.[name])?.metadata.studio;
+  return made?.has || (made?.values.what ? abilities(made.values.what, depth + 1) : null);
+}
+
 async function writeCell(tool, values, andRun, change) {       // change: the cell to write again, or null
   const made = await api('write', 'POST', { tool: tool.id, values });
   let c = cells.includes(change) ? change : null;
@@ -330,8 +364,8 @@ async function writeCell(tool, values, andRun, change) {       // change: the ce
     if (edited) notice('The code was written again, without the changes you had made in it.', { plain: true, actions: [['Undo', () => c.editor.set(mine)]] });
   } else if (current && current.kind === 'code' && !current.source.trim() && !current.outputs.length) { c = current; c.editor.set(made.code); }
   else c = insert('code', current, false, made.code);
-  c.metadata = { ...c.metadata, studio: { tool: tool.id, values, makes: made.makes, code: made.code } };
-  c.paint(); changed();
+  c.metadata = { ...c.metadata, studio: { tool: tool.id, values, makes: made.makes, code: made.code, has: made.has } };
+  c.paint(); changed(); suggestNext();
   if (matchMedia('(max-width: 1000px)').matches) side(false);
   c.dom.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   if (andRun) run([c]);
@@ -341,7 +375,13 @@ async function writeCell(tool, values, andRun, change) {       // change: the ce
 guard(async () => {
   catalogue = await api('catalogue');
   help.words = catalogue.words;
-  tools = new Tools(catalogue, { names, submit: writeCell });
+  reference = new Help(catalogue.api, { fits, abilities, insert: (code, whole) => {
+    if (!whole && current?.kind === 'code') current.editor.insert(code);
+    else { const c = current?.kind === 'code' && !current.source.trim() ? current : insert('code', current); c.editor.set(code); c.focus(); }
+    if (matchMedia('(max-width: 1000px)').matches) side(false);
+    current.dom.scrollIntoView({ block: 'nearest' });
+  } });
+  tools = new Tools(catalogue, { names, abilities, submit: writeCell });
   $('folder').textContent = `Notebooks are files in ${catalogue.folder}`;
   $('examples').replaceChildren(...catalogue.examples.map(x => h('li', {}, h('button', { type: 'button', onclick: () => create({ example: x.id }) }, x.name, h('span', {}, x.about)))));
   tab('tools');

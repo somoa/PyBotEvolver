@@ -11,8 +11,8 @@ import urllib.request
 import numpy as np
 import pytest
 
-from pybotevolver import load_config, parse_conf_string
-from pybotevolver.studio import by_hand, curves, evaluate, files, lab, tools, train, watch, with_fitness, with_sensor
+from pybotevolver import load_config, make_simulator, parse_conf_string
+from pybotevolver.studio import api, by_hand, curves, evaluate, files, hints, lab, tools, train, watch, with_fitness, with_sensor
 from pybotevolver.studio.server import KernelProcess, make_server
 from pybotevolver.web import tasks
 
@@ -164,11 +164,12 @@ def test_the_code_of_every_tool_runs(tool, monkeypatch):
     thymio = tasks.build_config(tasks.clean_setup(dict(task="light", robot="thymio2")))
     kilobot = tasks.build_config(tasks.clean_setup(dict(task="light", robot="kilobot", world=dict(robots=3, duration=40))))
     walls = tasks.build_config(tasks.clean_setup(dict(task="spread", world=small)))
+    crazyflie = tasks.build_config(tasks.clean_setup(dict(task="cross", robot="crazyflie")))
     results = {id(c): train(c, live=False) for c in (light, forage)} if tool in ("evaluate", "curves", "chart") else {}
     for values in variants(tools.tool(tool)):
         needs = set(values.values())
         cfg = (forage if needs & {"food", "nest", "forage"} else kilobot if "kilobot" in needs else walls if "walls" in needs
-               else light if "robots" in needs else thymio if needs & {"infrared", "avoid"} else light)
+               else light if needs & {"robots", "new"} else crazyflie if "fly" in needs else kilobot if "motors" in needs else thymio if needs & {"infrared", "avoid"} else light)
         written = tools.write(tool, values)
         space = dict(experiment=cfg, result=results.get(id(cfg)), result2=results.get(id(light)))
         exec(written["code"], space)
@@ -176,6 +177,62 @@ def test_the_code_of_every_tool_runs(tool, monkeypatch):
             assert name in space, written["code"]
             if kind == "experiment":
                 watch(space[name])
+
+
+def offered(t, has):
+    """The values that the form of a tool can have for an experiment with these abilities, one choice at a time."""
+    usable = {f["key"]: [o["value"] for o in f["options"] if tools.fits(o.get("needs", []), has)] for f in t["fields"] if f["type"] == "choice"}
+    base = {f["key"]: usable[f["key"]][0] for f in t["fields"] if f["type"] == "choice" and f["default"] not in usable[f["key"]] and usable[f["key"]]}
+    base.update({f["key"]: 1 if tools.fits(f.get("needs", []), has) else 0 for f in t["fields"] if f["type"] == "number" and t["id"] == "fitness"})
+    out = [base]
+    for f in t["fields"]:
+        for value in usable.get(f["key"], []):
+            when = {k: next((x for x in v if x in usable[k]), None) for k, v in f.get("when", {}).items()}
+            if None not in when.values():
+                out.append({**base, **when, f["key"]: value})
+    return out
+
+
+@pytest.mark.parametrize("task, robot", [(t["id"], r) for t in tasks.TASKS for r in t["robots"]])
+def test_what_the_forms_offer_works_with_every_experiment(task, robot):
+    """Starter code must run with the experiment that it is for, whatever is chosen in the form."""
+    pytest.importorskip("matplotlib").use("Agg")
+    from types import SimpleNamespace
+    import matplotlib.pyplot as plt
+    cfg = tasks.build_config(tasks.clean_setup(dict(task=task, robot=robot, world=dict(robots=3))))
+    cfg["--environment"].set("steps", 30)
+    has = lab.abilities(cfg)
+    assert "evolution" in has
+    genome = np.zeros(make_simulator(cfg, seeds=[1]).genome_length)
+    for tool in ("fitness", "sensor", "program", "chart"):
+        for values in offered(tools.tool(tool), has):
+            if tool == "chart" and values.get("kind") != "time":
+                continue
+            written = tools.write(tool, values)
+            space = dict(experiment=cfg, result=SimpleNamespace(experiment=cfg, genome=genome))
+            exec(written["code"], space)
+            for name, kind in written["makes"].items():
+                if kind == "experiment":
+                    watch(space[name])
+            plt.close("all")
+
+
+def test_what_an_experiment_has():
+    has = lab.abilities(experiment())
+    assert {"light", "robots", "wheels", "a light", "evolution"} <= set(has) and not {"infrared", "walls", "a nest", "deliveries"} & set(has)
+    assert "evolution" not in lab.abilities(experiment(method="rl"))
+    assert {"food", "nest", "carrying", "pick", "some food", "deliveries"} <= set(lab.abilities(experiment("forage")))
+    assert tools.fits(["wheels", "light|food", "!walls"], has) and not tools.fits(["!light"], has) and not tools.fits(["walls|food"], has)
+    assert tools.write("experiment", {})["has"] == lab.abilities(tasks.build_config(tasks.clean_setup(dict(task="light"))))
+
+
+def test_robots_turn_away_from_walls_with_the_added_sensor():
+    space = dict(experiment=experiment(world=dict(robots=3, duration=60)))
+    exec(tools.write("program", dict(behaviour="avoid"))["code"], space)
+    half = space["experiment"]["--environment"].float("width") / 2
+    paths = watch(space["programmed"]).paths
+    assert np.linalg.norm(np.diff(paths, axis=0), axis=-1).sum(axis=0).min() > half      # they keep driving
+    assert (np.abs(paths) > half - 0.15).any(axis=-1).mean() < 0.05                       # but rarely along a wall
 
 
 def test_sweep():
@@ -201,6 +258,92 @@ def test_labels_cannot_become_code():
     seen = []
     exec(code.replace("from pybotevolver.studio import train", ""), dict(train=lambda e, name: seen.append(name), experiment=None))
     assert seen == ["a'); print('oops"]
+
+
+# ------------------------------------------------------------------------------- help
+ENTRIES = {x["name"]: x for section in api.SECTIONS for x in section["items"]}
+
+
+def test_the_help_lists_everything():
+    import pybotevolver.studio as studio
+    public = {n for n in studio.__all__}
+    assert public <= set(ENTRIES)
+    for c, prefix in ((lab.Me, "me."), (lab.Reading, "reading.")):
+        for name in vars(c):
+            assert name.startswith("_") or prefix + name in ENTRIES, name
+    world = make_simulator(experiment(), seeds=[1]).world
+    for name in ENTRIES:
+        if name.startswith("world."):
+            assert hasattr(world, name[6:]), name
+    c = api.catalogue()
+    assert json.dumps(c) and all(b["items"] for b in c["blocks"])
+    assert "WallRaySensor" in {x["name"] for x in c["blocks"][0]["items"]} and not any("ProgramC" in x["name"] for b in c["blocks"] for x in b["items"])
+
+
+def test_every_example_of_the_help_runs(monkeypatch):
+    import textwrap
+    pytest.importorskip("matplotlib").use("Agg")
+    small = dict(robots=3, duration=10)
+    cfgs = [experiment(world=small), experiment("forage", world=small)] + [
+        tasks.build_config(tasks.clean_setup(dict(task=t, robot=r))) for t, r in (("light", "kilobot"), ("spread", "kilobot"), ("cross", "crazyflie"))]
+    for cfg in cfgs:
+        cfg["--environment"].set("steps", 80)
+    cfgs = [(cfg, lab.abilities(cfg)) for cfg in cfgs]
+    a, b = train(cfgs[0][0], live=False), train(cfgs[0][0], live=False)
+    for name, x in ENTRIES.items():
+        if not x["example"]:
+            continue
+        cfg = next((c for c, has in cfgs if tools.fits(x["needs"], has)), None)
+        if cfg is None:
+            assert name == "me.say"               # no task of the Swarm Lab talks
+            continue
+        space = dict(experiment=cfg, result=a, result2=b, np=np)
+        if name.startswith("me."):
+            exec("def robot(me):\n" + textwrap.indent(x["example"], "    "), space)
+            watch(by_hand(cfg, space["robot"]))
+        elif name.startswith("world."):
+            var = x["example"].split(" = ")[0]
+            exec(f"def score(world):\n    {x['example']}\n    return np.zeros((world.E, world.N)) + (0 * np.sum({var}))", space)
+            watch(with_fitness(cfg, space["score"]))
+        else:
+            exec(x["example"], space)
+            for made in ("scored", "seeing"):
+                if made in space:
+                    watch(space[made])
+
+
+def fixes(source, **space):
+    """The hints for a cell that fails."""
+    try:
+        exec(compile(source, "cell", "exec"), space)
+    except Exception as e:
+        import traceback
+        line = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == "cell"][-1]
+        return hints.suggest(e, source, line, space)
+    raise AssertionError("It did not fail")
+
+
+def test_hints_for_a_missing_sensor():
+    written = tools.write("program", dict(behaviour="avoid", obstacles="infrared"))["code"]
+    cfg = experiment(world=dict(robots=3, duration=10))
+    found = fixes(written, experiment=cfg)
+    assert "sees the walls" in found[0]["text"] and 'sensor "robots"' in found[1]["text"] and len(found) == 3
+    for x in found[:2]:                           # the changed cell works
+        exec(x["code"], dict(experiment=cfg))
+    assert 'me.sense("light")' in fixes(written.replace("infrared", "ligth"), experiment=cfg)[0]["code"]
+
+
+def test_other_hints():
+    cfg = experiment(world=dict(robots=3, duration=10))
+    assert fixes("x = np.zeros(3)")[0]["code"] == "import numpy as np\n\nx = np.zeros(3)"
+    code = fixes("from pybotevolver.studio import train\n\nwatch(experiment)", experiment=cfg)[0]["code"]
+    assert code.startswith("from pybotevolver.studio import train, watch\n")
+    assert fixes("y = numbr + 1", number=1)[0]["code"] == "y = number + 1"
+    assert fixes("cfg = experiment.cpoy()", experiment=cfg)[0]["code"] == "cfg = experiment.copy()"
+    assert "not installed" in fixes("import seaborrn")[0]["text"]
+    nest = "from pybotevolver.studio import watch, with_fitness\nimport numpy as np\ndef f(world):\n    return np.linalg.norm(world.robot_pos - world.nest_pos[:, :1], axis=-1)\nwatch(with_fitness(experiment, f))"
+    assert "not in this world" in fixes(nest, experiment=cfg)[0]["text"]
+    assert fixes("1 / 0") == []
 
 
 # ------------------------------------------------------------------------------- files
@@ -296,6 +439,7 @@ def test_running_cells(notebook):
     r = notebook.run("def f():\n    return 1 / 0\n\nf()")
     assert not r["ok"] and r["error"]["name"] == "ZeroDivisionError" and r["error"]["line"] == 2      # where it went wrong
     assert "return 1 / 0" in r["error"]["traceback"] and "kernel.py" not in r["error"]["traceback"]
+    assert notebook.run("prnt(1)")["error"]["hints"][0]["code"] == "print(1)"
     assert notebook.run("a = 1\nb = (")["error"]["name"] == "SyntaxError"
     assert "does not work here" in notebook.run("input()")["error"]["value"]
     assert notebook.run("!echo from the shell")["text"] == "from the shell\n"

@@ -3,6 +3,7 @@ import { $, h } from './util.js';
 
 const applies = (p, values) => Object.entries(p.when || {}).every(([k, allowed]) => allowed.includes(values[k]));
 const defaults = params => Object.fromEntries(params.map(p => [p.key, p.default]));
+export const fits = (needs, has) => !has || !needs || needs.every(n => n.split('|').some(x => x[0] === '!' ? !has.includes(x.slice(1)) : has.includes(x)));
 let count = 0;
 
 function setting(p, values, changed, names) {
@@ -61,15 +62,15 @@ function newSetup(lab) {
 
 // names(of): names in the notebook that hold an experiment or a result. submit(tool, values, run) writes the cell.
 export class Tools {
-  constructor(catalogue, { names, submit }) {
-    Object.assign(this, { catalogue, names, submit });
+  constructor(catalogue, { names, abilities, submit }) {
+    Object.assign(this, { catalogue, names, abilities, submit });
     const groups = [...new Set(catalogue.tools.map(t => t.group))];
     $('tool-list').append(...groups.flatMap(g => [h('h2', {}, g), ...catalogue.tools.filter(t => t.group === g).map(t =>
       h('button', { type: 'button', class: 'tool', onclick: () => this.open(t.id) }, h('b', {}, t.name), h('span', {}, t.about)))]));
     $('tool-form').addEventListener('submit', e => { e.preventDefault(); this.send(e.submitter?.value === 'run'); });
   }
   // cell: the one to change, or nothing to make a new one
-  open(id, cell = null) {
+  open(id, cell = null, chosen = {}) {
     const given = cell?.metadata.studio.values;
     this.tool = this.catalogue.tools.find(t => t.id === id);
     this.cell = cell;
@@ -84,22 +85,37 @@ export class Tools {
       }
       return [f.key, f.default];
     }));
-    $('tool-list').hidden = true;
+    Object.assign(this.values, chosen);
+    $('tool-list').hidden = $('next').hidden = true;
     $('tool-form').hidden = false;
     this.draw();
     $('side').scrollTop = 0;
     $('tool-form').querySelector('h2').focus();
   }
-  close() { this.tool = null; $('tool-form').hidden = true; $('tool-list').hidden = false; }
+  // The fields that work with the chosen experiment. Values that do not work with it change to some that do
+  suited() {
+    const has = this.values.what ? this.abilities(this.values.what) : null;
+    const fields = this.tool.fields.filter(f => fits(f.needs, has) || (this.values[f.key] = 0)).map(f => f.options ? { ...f, options: f.options.filter(o => fits(o.needs, has)) } : f);
+    if (has) for (const f of fields) {
+      if (f.options?.length && !f.options.some(o => o.value === this.values[f.key])) this.values[f.key] = (f.options.find(o => o.value === f.default) ?? f.options[0]).value;
+      if (f.usual && !this.cell && this.values[f.key] === f.default && fits(f.usual.needs, has)) this.values[f.key] = f.usual.value;
+    }
+    this.partly = fields.length < this.tool.fields.length || fields.some(f => f.options && f.options.length < this.tool.fields.find(x => x.key === f.key).options.length);
+    this.unsure = !has && this.tool.fields.some(f => f.needs || f.options?.some(o => o.needs));
+    return fields;
+  }
+  close() { this.tool = null; $('tool-form').hidden = true; $('tool-list').hidden = $('next').hidden = false; }
   draw() {
     const t = this.tool, focus = document.activeElement?.closest?.('.setting')?.querySelector('label')?.textContent;
     const again = () => this.draw();
+    const suited = this.suited(), what = this.values.what;
+    const note = this.partly ? `Shows only what works with ${what}.` : this.unsure ? `Run the cell that makes ${what} first, to see here only what works with it.` : '';
     const fields = t.fields.flatMap(f => f.type === 'setup' ? setupFields(this.catalogue.lab, this.values[f.key], again) : []);
-    const plain = settings('tool-' + t.id, t.fields.filter(f => f.type !== 'setup'), this.values, p => { if (t.fields.some(q => q.when && p.key in q.when)) again(); }, this.names);
+    const plain = settings('tool-' + t.id, suited.filter(f => f.type !== 'setup'), this.values, p => { if (p.type === 'variable' || t.fields.some(q => q.when && p.key in q.when)) again(); }, this.names);
     this.wrong = h('p', { class: 'wrong', role: 'alert', hidden: true });
     $('tool-form').replaceChildren(
       h('button', { type: 'button', class: 'link', onclick: () => this.close() }, 'All tools'),
-      h('h2', { tabIndex: -1 }, t.name), h('p', { class: 'soft' }, t.about), ...plain, ...fields,
+      h('h2', { tabIndex: -1 }, t.name), h('p', { class: 'soft' }, t.about), note && h('p', { class: 'soft', id: 'fit' }, note), ...plain, ...fields,
       h('div', { class: 'go' }, this.wrong,
         h('button', { type: 'submit', value: 'run', class: 'primary' }, this.cell ? 'Change and run' : 'Add and run'),
         h('button', { type: 'submit', value: 'add' }, this.cell ? 'Change' : 'Add')));

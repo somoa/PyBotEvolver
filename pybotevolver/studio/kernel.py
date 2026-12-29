@@ -197,6 +197,7 @@ class Kernel:
         self.hidden = set(self.main.__dict__)
         sys.modules["__main__"] = self.main
         self.space = self.main.__dict__
+        self.known: dict = {}             # abilities of experiments seen before
         self.jobs: queue.Queue = queue.Queue()
         self.running = False
         self.places = 0
@@ -266,7 +267,7 @@ class Kernel:
             pass
         except BaseException as e:
             ok = False
-            self._explain(e, cell, name)
+            self._explain(e, cell, name, code)
         try:
             if sys.modules.get("matplotlib.pyplot"):
                 sys.modules["matplotlib.pyplot"].close("all")
@@ -291,7 +292,7 @@ class Kernel:
                 if getattr(value, "_shown", None) not in self.drawn and not chart:   # figures are shown anyway
                     self.display(value)
 
-    def _explain(self, e: BaseException, cell: str, name: str) -> None:
+    def _explain(self, e: BaseException, cell: str, name: str, code: str = "") -> None:
         line = None
         if isinstance(e, SyntaxError) and e.filename == name:
             line, text = e.lineno, "".join(traceback.format_exception_only(type(e), e))
@@ -302,7 +303,13 @@ class Kernel:
             line = own[-1].lineno if own else None
             text = "Traceback (most recent call last):\n" + "".join(traceback.format_list(frames)) + \
                 "".join(traceback.format_exception_only(type(e), e))
-        self.events.send("error", cell=cell, name=type(e).__name__, value=str(e)[:2000], traceback=text[-20000:], line=line)
+        try:
+            from .hints import suggest
+            hints = suggest(e, code, line, {k: v for k, v in self.space.items() if k not in self.hidden})
+        except Exception:                # a hint must never hide the error
+            hints = []
+        self.events.send("error", cell=cell, name=type(e).__name__, value=str(e)[:2000], traceback=text[-20000:], line=line,
+                         hints=hints)
 
     def loop(self) -> None:
         while True:
@@ -337,7 +344,20 @@ class Kernel:
                 except Exception:
                     about = ""
             out.append([k, kind, about[:160]])
+            if kind in ("experiment", "program", "result"):
+                out[-1].append(self.abilities(v.experiment if kind == "result" else v))
         return sorted(out)[:300]
+
+    def abilities(self, cfg):
+        """See :func:`lab.abilities`. None if the experiment does not work."""
+        try:
+            text = repr(cfg.to_dict())
+            if text not in self.known:
+                from .lab import abilities
+                self.known[text] = abilities(cfg)
+            return self.known[text]
+        except Exception:
+            return None
 
     def complete(self, text: str) -> dict:
         if "." not in text:              # the editor knows the words of Python itself
