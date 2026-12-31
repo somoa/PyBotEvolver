@@ -2,7 +2,7 @@
 
 The Swarm Studio is a notebook for programming swarms. You write Python in cells and see the
 results under them: the robots driving, the learning curve while it trains, scores and charts.
-If you do not know how to start, its **tools** write working code for you, which you can then change.
+There are examples for every part, and forms that write working code which you can then change.
 
 ```bash
 pip install -e ".[web]"      # [web] installs PyTorch and Matplotlib. Without it: evolution only, no charts of your own
@@ -16,36 +16,56 @@ The page loads nothing from the internet.
 
 ## First steps
 
-1. Open **First steps** from the examples in the **Notebooks** tab. You get your own copy.
-2. Press **Run all**, or click a cell and press Shift+Enter.
+1. The first time, the Studio opens the notebook **First steps**. The robots are at the right.
+2. Press the blue button at the top. It always does the next step: set up, watch, train and test.
 3. Click a robot in the picture to see what it senses and does.
-4. Change something in a cell and run it again.
+4. Press **Change** on the experiment, choose something else and run it again.
+
+The bar at the top shows the four parts of an experiment and which are done. You can run any step at any time: the
+steps that it needs run first. After a change, results that no longer fit say **Out of date**.
+
+An experiment is shown as one line. **Show code** opens its text.
 
 | Keys | |
 |---|---|
-| Shift+Enter | Run the cell and go to the next |
-| Ctrl+Enter or Cmd+Enter | Run the cell |
-| Alt+Enter | Run the cell and add one below |
+| Shift+Enter | Run the step and go to the next |
+| Ctrl+Enter or Cmd+Enter | Run the step |
+| Alt+Enter | Run the step and add one below |
 | Ctrl+S or Cmd+S | Save now. It also saves by itself |
 
-**Stop** ends what is running. A training that you stop keeps what it has learned. **Restart**
-starts Python again with no variables. If you close the page, the code goes on, and the page
-shows what it missed when you open it again. It ends when you stop `pybotevolver studio`.
+**Stop** ends what is running. A training that you stop keeps what it has learned. If you close the page, the code goes
+on, and the page shows what it missed when you open it again. It ends when you stop `pybotevolver studio`.
 
-## Tools that write code
+## Examples
 
-Each tool is a form that adds a cell. Its code is ordinary code that you can edit. **Change
-settings** on such a cell opens the form again and writes the cell anew.
+**Examples**, at the top, has short examples that each show one thing. You can search in them, also for a name such as
+`me.memory` or `world.wheel`.
 
-| Tool | What it writes |
+| Subject | Examples |
+|---|---|
+| Program a robot | Do things in turn, remember something, use numbers instead of yes and no, keep away from walls, wander at random, keep a distance, different roles, let robots talk |
+| Use the simulator | Change an experiment in code, take the steps yourself, run many worlds at once, plot what a robot senses, build walls, draw your own chart, break some robots |
+| Train and test | Save what was learned, compare two ideas fairly, test with more robots, change the neural network |
+| Extend it | Your own score, a score for the whole swarm, your own sensor, a sensor with directions, your own world, a new ability, a new kind of robot, your own neural network, your own way to evolve, parts in a file of your own |
+
+**Open and try it** makes a new notebook with the example, ready to run. **Add to this notebook** puts it at the end of
+the notebook that is open, and uses the experiment that is there if it has the right robots. Each example ends with ideas for what to
+change. **Whole notebooks** are longer lessons.
+
+## Steps that write code
+
+**Add a step** between two cells opens a list of forms. Each writes ordinary code that you can edit. **Change** on such a step
+opens the form again and writes the code anew. While you fill in an experiment, the robots at the right follow your choices.
+
+| Step | What it writes |
 |---|---|
 | Experiment | A robot, a task and a way to train, as the text of an [experiment file](experiment-files.md) |
-| Your own score | A function that gives points to the robots |
-| Your own sensor | A function that tells each robot something |
-| Program a robot | Rules that drive the robots instead of a neural network |
-| Watch a trial | One trial that you can play, with robots that break down if you like |
+| Program the robots | Rules that drive the robots instead of a neural network |
+| Watch | One trial that you can play, with robots that break down if you like |
 | Train | Evolution or deep reinforcement learning |
 | Test | Scores on layouts the robots have never seen |
+| Your own score | A function that gives points to the robots |
+| Your own sensor | A function that tells each robot something |
 | Compare learning | Two learning curves in one chart |
 | Chart | Matplotlib code for paths, scores or a measure during the trial |
 | Try several values | A loop that trains once for each value of a setting |
@@ -53,15 +73,19 @@ settings** on such a cell opens the form again and writes the cell anew.
 The forms only offer what works with the experiment you choose. A robot without infrared sensors, for
 example, gets a wall sensor for the program that drives around, and no choice of infrared.
 
-## Help and suggestions
+## Help while you program
 
-* The **Help** tab lists everything you can use in a cell, with examples to add with one click. Its top shows
+* **Under a robot program** the Studio tells how many situations your robot copes with, such as a light on its left. For the first
+  one that goes wrong it asks a question. If that is not enough there is a hint, and then a pattern with gaps (`___`)
+  to fill in. It tries the program with made-up sensor readings, so a robot that passes can still be bad at the task: watch and test it.
+* The **Help** tab lists everything you can use in a cell, with the examples that use it. Its top shows
   the sensors and motors of your robots. It also names the building blocks of experiment files.
 * **While you type**, the editor suggests names. `me.sense("` gives the sensors that your robots have, and
   choosing a function such as `watch` also adds its import. Point at a name to read what it does.
 * **Under an error** there are suggestions when the Studio knows a likely fix. **Change and run** makes the change
   for you. Ctrl+Z or Cmd+Z in the cell takes it back.
-* **What to do next**, above the tools, has ideas that fit what is in the notebook.
+* **Ideas for this notebook**, above the steps to add, fit what is in the notebook. Below them, **Variables of this notebook** lists what
+  Python knows, and can start Python again.
 
 ## The functions
 
@@ -144,11 +168,15 @@ own computer, or use the [Swarm Lab](web.md#for-a-class), which runs no code of 
 
 Open only notebooks that you trust. Opening one runs nothing, but running its cells does.
 
-## Adding a tool
+## Adding an example or a tool
+
+A short example is one Python file in `pybotevolver/studio/examples/short/`, with its title, subject and the experiment that it starts from
+in the first lines. `library.py` in the same package explains the format. The page needs no change, and the tests run every example.
 
 Tools are in `TOOLS` in `pybotevolver/studio/tools.py`: a form (`fields`) and a function that returns the code.
 The page needs no change. Everything that goes into the code must pass through `clean`, so that a name in a form
 cannot become code. An option can say in `needs` what an experiment must have, see `abilities` in `lab.py`. `tests/test_studio.py` runs the code of every tool.
+The questions and hints under a robot program are in `coach.py`.
 
 The Help tab and the suggestions of the editor come from `pybotevolver/studio/api.py`, and those under errors from
 `hints.py`. A test fails when something public is missing in the help, or an example in it does not run.

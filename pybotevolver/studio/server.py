@@ -3,13 +3,15 @@
     GET    /?token=T                      the page. The token becomes a cookie
     GET    /api/catalogue                 tools, tasks, examples and words to complete
     POST   /api/write                     {tool, values}: the code of a tool
+    POST   /api/analyse                   {cells: [{id, code}]}: what each makes and needs
+    POST   /api/preview                   {setup}: the robots of the Experiment form, before anything has run
     GET    /api/notebooks                 notebooks in the folder
     POST   /api/notebooks                 {name, example}: a new one
     GET    /api/notebooks/NAME            {notebook, version, kernel}
     PUT    /api/notebooks/NAME            {notebook, version, seen}: save
     DELETE /api/notebooks/NAME
     POST   /api/notebooks/NAME/rename     {name}
-    POST   /api/notebooks/NAME/run        {cells: [{id, code}]}
+    POST   /api/notebooks/NAME/run        {cells: [{id, code, goal}]}
     POST   /api/notebooks/NAME/interrupt, /restart, /complete {code}, /inspect {code}
     GET    /api/notebooks/NAME/events?since=N    waits for something to happen
     GET    /api/notebooks/NAME/download, /script the file, as .ipynb or .py
@@ -37,7 +39,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from ..web import server as lab
 from ..web import tasks
 from . import api as reference
-from . import files, tools
+from . import coach, files, library, links, tools
 from .files import FileError, Folder
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -59,6 +61,8 @@ class KernelProcess:
         self.count = 0                      # cells run so far
         self.waiting: List[Dict[str, Any]] = []
         self.running: Optional[str] = None
+        self.job: Dict[str, Any] = {}       # the newest one that has started
+        self.ran: Dict[str, Dict[str, Any]] = {}      # cells whose work Python still has: {code, n}
         self.seen = 0                       # the page has saved everything up to here
         self.replies: Dict[int, Any] = {}
         self.questions = 0
@@ -102,6 +106,11 @@ class KernelProcess:
                     continue
                 if kind == "ready":
                     self.state = "ready"
+                if kind == "done":
+                    event.update(n=self.job["n"], code=self.job["code"])
+                    self.ran.pop(event["cell"], None)
+                    if event["ok"]:
+                        self.ran[event["cell"]] = dict(code=event["code"], n=event["n"])
                 self._add(event)
                 if kind == "done":
                     self.running = None
@@ -113,7 +122,7 @@ class KernelProcess:
         with self.changed:
             if p is not self.process:
                 return                      # it was restarted
-            self.process, self.state = None, "off"
+            self.process, self.state, self.ran = None, "off", {}
             if self.running:
                 self._add(dict(type="error", cell=self.running, name="Python stopped", traceback="", line=None,
                                value="It ended unexpectedly, perhaps because it ran out of memory. Its variables are gone. "
@@ -152,8 +161,9 @@ class KernelProcess:
         if self.running is None and self.waiting and self.state == "ready":
             job = self.waiting.pop(0)
             self.running, self.count = job["id"], self.count + 1
+            self.job = dict(job, n=self.count)
             self._add(dict(type="start", cell=job["id"], n=self.count))
-            self._tell(op="run", cell=job["id"], code=job["code"], n=self.count)
+            self._tell(op="run", cell=job["id"], code=job["code"], n=self.count, goal=job.get("goal"))
 
     def _forget_waiting(self) -> None:
         if self.waiting:
@@ -187,7 +197,7 @@ class KernelProcess:
 
     def close(self) -> None:
         with self.changed:
-            p, self.process, self.state = self.process, None, "off"
+            p, self.process, self.state, self.ran = self.process, None, "off", {}
             running, self.running = self.running, None
             if running:
                 self._add(dict(type="done", cell=running, ok=False, seconds=None, variables=[]))
@@ -228,7 +238,7 @@ class KernelProcess:
                     since = min(since, start[e["cell"]] - 1)
             known = next((e["variables"] for e in reversed(self.events) if e["type"] == "done"), [])
             return dict(state=self.state, since=since, running=self.running, waiting=[j["id"] for j in self.waiting],
-                        variables=known if self.process else [])
+                        variables=known if self.process else [], ran=dict(self.ran))
 
 
 def component_words() -> List[str]:
@@ -243,6 +253,7 @@ class App:
         self.folder = Folder(folder)
         self.kernels: Dict[str, KernelProcess] = {}
         self.lock = threading.Lock()
+        self.previews: Dict[str, Any] = {}
         self.rl = importlib.util.find_spec("torch") is not None
 
     def kernel(self, name: str) -> KernelProcess:
@@ -252,7 +263,29 @@ class App:
 
     def catalogue(self):
         return dict(tools=tools.catalogue(), api=reference.catalogue(), lab=dict(tasks.catalogue(), rl=self.rl), words=component_words(),
-                    examples=files.examples(), folder=self.folder.path)
+                    examples=files.examples(), library=library.catalogue(), ideas=coach.IDEAS, folder=self.folder.path)
+
+    def analyse(self, cells):
+        return {c["id"]: links.analyse(c["code"]) for c in self._cells(cells)}
+
+    def preview(self, setup):
+        """Robots with a random network. The setup is cleaned as in the Swarm Lab, so this runs no code of a notebook."""
+        from .lab import watch
+        setup = tasks.clean_setup(setup)
+        key = json.dumps(setup, sort_keys=True)
+        if key not in self.previews:
+            if len(self.previews) >= 12:
+                self.previews.pop(next(iter(self.previews)), None)
+            setup = dict(setup, method="evolution", training=None) if setup["method"] == "rl" else setup      # it looks the same
+            self.previews[key] = watch(tasks.build_config(tasks.clean_setup(setup))).data()
+        return self.previews[key]
+
+    @staticmethod
+    def _cells(cells):
+        if not isinstance(cells, list) or not all(isinstance(c, dict) and isinstance(c.get("id"), str)
+                                                  and isinstance(c.get("code"), str) for c in cells):
+            raise FileError("Expected cells with their code")
+        return cells
 
     def notebooks(self):
         with self.lock:
@@ -273,6 +306,14 @@ class App:
             self.kernel(name).seen = body["seen"]
         return out
 
+    def create(self, body):
+        if body.get("library") is None:
+            return self.folder.create(body.get("name"), body.get("example"))
+        example = library.find(body["library"])
+        name = self.folder.free_name(body.get("name") or example["title"])
+        self.folder.write(name, dict(cells=example["cells"], metadata={}))
+        return name
+
     def rename(self, name, new):
         with self.lock:
             new = self.folder.rename(name, new)
@@ -288,10 +329,7 @@ class App:
             kernel.close()
 
     def run(self, name, cells):
-        if not isinstance(cells, list) or not all(isinstance(c, dict) and isinstance(c.get("id"), str)
-                                                  and isinstance(c.get("code"), str) for c in cells):
-            raise FileError("Expected cells to run")
-        self.kernel(name).run([dict(id=c["id"], code=c["code"]) for c in cells])
+        self.kernel(name).run([dict(id=c["id"], code=c["code"], goal=c.get("goal")) for c in self._cells(cells)])
 
     def close(self):
         with self.lock:
@@ -394,10 +432,14 @@ class Handler(lab.Handler):
             return self._json(app.catalogue())
         if route == ("POST", "write", 1):
             return self._json(tools.write(body.get("tool"), body.get("values")))
+        if route == ("POST", "analyse", 1):
+            return self._json(app.analyse(body.get("cells")))
+        if route == ("POST", "preview", 1):
+            return self._json(app.preview(body.get("setup")))
         if route == ("GET", "notebooks", 1):
             return self._json(app.notebooks())
         if route == ("POST", "notebooks", 1):
-            return self._json(dict(name=app.folder.create(body.get("name"), body.get("example"))), 201)
+            return self._json(dict(name=app.create(body)), 201)
         if path[0] == "notebooks" and len(path) == 2:
             name = path[1]
             if verb == "GET":

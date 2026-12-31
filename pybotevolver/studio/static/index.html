@@ -10,44 +10,53 @@
 </head>
 <body>
 <header>
-  <button id="side-toggle" type="button" aria-controls="side" aria-expanded="true">Tools</button>
   <h1>Swarm Studio</h1>
   <input id="name" aria-label="Name of the notebook" spellcheck="false" autocomplete="off">
   <span id="saved" class="soft" role="status"></span>
   <div id="actions">
     <span id="state" role="status"></span>
+    <button id="stop" type="button" hidden>Stop</button>
     <button id="run-all" type="button">Run all</button>
-    <button id="stop" type="button" disabled>Stop</button>
-    <button id="restart" type="button" title="Start Python again. Its variables are forgotten, the notebook stays.">Restart</button>
+    <button id="show-library" type="button">Examples</button>
+    <button id="show-files" type="button">Notebooks</button>
+    <button id="show-help" type="button">Help</button>
   </div>
 </header>
+<nav id="steps" aria-label="Steps">
+  <ol id="stages"></ol>
+  <button id="go-on" type="button" class="primary" hidden></button>
+</nav>
 <div id="notice" role="alert" hidden><span></span><div></div></div>
-<main>
-  <aside id="side">
+<main class="closed">
+  <aside id="side" aria-label="Tools and help">
     <div id="tabs" role="tablist" aria-label="Side panel">
-      <button role="tab" id="tab-tools" aria-controls="panel-tools" type="button">Add code</button>
-      <button role="tab" id="tab-variables" aria-controls="panel-variables" type="button">Variables</button>
+      <button role="tab" id="tab-tools" aria-controls="panel-tools" type="button">Add</button>
+      <button role="tab" id="tab-library" aria-controls="panel-library" type="button">Examples</button>
       <button role="tab" id="tab-files" aria-controls="panel-files" type="button">Notebooks</button>
       <button role="tab" id="tab-help" aria-controls="panel-help" type="button">Help</button>
+      <button id="side-close" type="button" aria-label="Close the panel">×</button>
     </div>
     <section role="tabpanel" id="panel-tools" aria-labelledby="tab-tools">
       <div id="next"></div>
       <div id="tool-list"></div>
       <form id="tool-form" hidden></form>
+      <details id="known" class="more"><summary>Variables of this notebook</summary>
+        <p id="variables-empty" class="soft">Run a step. What it makes is listed here.</p>
+        <dl id="variables"></dl>
+        <p class="links"><button id="restart" type="button" class="link" title="Python starts again with no variables. The notebook stays.">Forget everything and start Python again</button></p>
+      </details>
+    </section>
+    <section role="tabpanel" id="panel-library" aria-labelledby="tab-library" hidden>
+      <input id="library-search" type="search" placeholder="Search, such as wall or own sensor" aria-label="Search the examples" autocomplete="off" spellcheck="false">
+      <div id="library"></div>
     </section>
     <section role="tabpanel" id="panel-help" aria-labelledby="tab-help" hidden>
       <input id="help-search" type="search" placeholder="Search, such as sense or light" aria-label="Search the help" autocomplete="off" spellcheck="false">
       <div id="help-robots"></div>
       <div id="help-list"></div>
     </section>
-    <section role="tabpanel" id="panel-variables" aria-labelledby="tab-variables" hidden>
-      <p id="variables-empty" class="soft">Run a cell. What it makes is listed here.</p>
-      <dl id="variables"></dl>
-    </section>
     <section role="tabpanel" id="panel-files" aria-labelledby="tab-files" hidden>
       <button id="new" type="button" class="wide">New notebook</button>
-      <h2>Learn from an example</h2>
-      <ul id="examples" class="files"></ul>
       <h2>Your notebooks</h2>
       <ul id="notebooks" class="files"></ul>
       <h2>This notebook</h2>
@@ -57,6 +66,10 @@
     </section>
   </aside>
   <div id="notebook" aria-label="Notebook"></div>
+  <section id="view" aria-label="Robots">
+    <div id="view-head"><h2>Robots</h2><select id="view-pick" aria-label="Which robots to show" hidden></select></div>
+    <div id="view-body"></div>
+  </section>
 </main>
 </body>
 </html>
