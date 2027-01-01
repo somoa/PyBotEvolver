@@ -145,7 +145,7 @@ class RoundForageEnvironment(Environment):
         if w.num_prey == 0:
             return
         round_forage_update(w.prey_pos, w.prey_active, w.prey_carrier, 0.0, 0.0, float(self.nest_limit),
-                            float(self.nest_limit), float(self.forage_limit), self.foraged, w.java_math)
+                            float(self.nest_limit), float(self.forage_limit), self.foraged, w.java_math, w.noise)
 
 
 @register("environment")

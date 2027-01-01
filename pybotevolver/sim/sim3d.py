@@ -85,7 +85,7 @@ class MultirotorActuator(Actuator):
 
     def apply(self) -> None:
         w = self.world
-        multirotor_apply(self.command, w.thrust, float(self.noise), w.robot_active)
+        multirotor_apply(self.command, w.thrust, float(self.noise), w.robot_active, w.noise)
 
 
 def _register_nn_output():
@@ -147,7 +147,8 @@ def handle_collisions_3d(world: World, robot) -> None:
     w = world
     w.collided[:] = False
     collide3d(w.robot_pos, w.robot_z, w.robot_active, float(w.robot_radius), w.obstacles, w.obstacle_active,
-              float(w.ceiling), float(w.boundary), w.collided, bool(robot.ignore_robot_collisions))
+              float(w.ceiling), float(w.boundary), w.collided, bool(robot.ignore_robot_collisions),
+              w.noise)
 
 
 # ----------------------------------------------------------------------------- environments
@@ -266,7 +267,8 @@ class AerialForageEnvironment(Environment3D):
             return
         forage3d_update(w.prey_pos, w.prey_z, w.prey_active, w.prey_carrier, 0.0, 0.0, float(self.nest_height),
                         float(self.nest_limit), float(self.nest_limit + 0.1), float(self.forage_limit),
-                        float(self.zmin), float(self.zmax), w.obstacles, w.obstacle_active, 0.1, self.foraged)
+                        float(self.zmin), float(self.zmax), w.obstacles, w.obstacle_active, 0.1, self.foraged,
+                        w.noise)
 
 
 @register("environment", "ObstacleField3DEnvironment")

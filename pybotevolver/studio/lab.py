@@ -616,7 +616,7 @@ def _learn(cfg: Config, result: Training, live: bool) -> None:
                 rl.set(k, v)
         import torch
         torch.set_num_threads(1)            # the networks are too small for more threads to help
-    progress = _Live(result, live)          # no pictures on the way: they would change the random numbers of the training
+    progress = _Live(result, live)          # no pictures on the way: they would slow the training down
 
     def stop(*_):                           # between two rounds, which saves what was learned
         progress.stop = True

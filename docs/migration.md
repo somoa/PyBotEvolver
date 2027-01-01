@@ -6,7 +6,10 @@ Gymnasium and Stable-Baselines3.
 * **Experiment files, results folders and the command line still work.** Old setting names are translated when a file is read,
   also those of JBotEvolver. New files are saved with the new names.
 * **Python code must be changed.** An old call is an error, and most of them say what to use now. The tables below have them all.
-* **Results are the same.** The same experiment and seed give the same robots, scores and noise as before.
+* **The random noise of a seed is new.** The same seed gives the same layouts and first genomes as before, but other noise
+  on the wheels, sensors and picking up of prey. So the same run again gives a slightly different result than in version 0.1, no
+  better or worse on average. Saved controllers and populations still open and work. In return, simulators that run at the same
+  time no longer change each other's noise: each one repeats exactly for its seed.
 
 ## Functions
 

@@ -11,6 +11,8 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
+from .kernels import noise_source
+
 FAR_AWAY = 1e6  # position used for objects that do not exist in a world
 
 
@@ -23,6 +25,7 @@ class World:
         self.sample_index = (np.zeros(E, dtype=np.int64) if sample_index is None
                              else np.asarray(sample_index, dtype=np.int64).reshape(E))
         self.rng = rng if rng is not None else np.random.default_rng(int(self.seeds[0]) & 0xFFFFFFFF)
+        self.noise = noise_source(self.rng)       # for the kernels, and only for those of this simulator
         self.dt = dt
         self.time = 0
         self.steps = 100

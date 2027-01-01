@@ -51,7 +51,7 @@ class TwoWheelActuator(Actuator):
 
     def apply(self) -> None:
         w = self.world
-        two_wheel_apply(self.speed, w.wheel, float(self.max_speed), float(self.noise), w.robot_active)
+        two_wheel_apply(self.speed, w.wheel, float(self.max_speed), float(self.noise), w.robot_active, w.noise)
 
 
 @register("actuator")
@@ -75,12 +75,12 @@ class PreyPickerActuator(Actuator):
             prey_picker3d(self.status, w.carrying, w.prey_carrier, w.prey_pos, w.prey_z, w.prey_active,
                           w.robot_pos, w.robot_z, w.robot_active, w.thrust, float(w.robot_radius),
                           float(self.max_pick_distance), bool(self.stop_robot), float(self.NOISESTDEV),
-                          self.num_drops)
+                          self.num_drops, w.noise)
             return
         prey_picker_apply(self.status, w.carrying, w.prey_carrier, w.prey_pos, w.prey_active, w.robot_pos,
                           w.robot_ori, w.robot_active, w.wheel, float(w.robot_radius), float(w.prey_radius),
                           float(self.max_pick_distance), bool(self.stop_robot), float(self.NOISESTDEV),
-                          self.num_drops, w.java_math)
+                          self.num_drops, w.java_math, w.noise)
 
 
 @register("actuator")

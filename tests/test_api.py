@@ -154,6 +154,45 @@ def test_reset_repeats_or_changes_the_layouts():
     np.testing.assert_array_equal(sim.world.robot_pos, first)
 
 
+@pytest.mark.parametrize("example", ["aggregation", "forage", "predator_prey", "collective_transport", "aerial_forage", "kilobot"])
+def test_simulators_do_not_change_each_others_noise(example):
+    def simulator(seed):
+        sim = pb.make_simulator(pb.load_config(f"examples/{example}.conf"), seed=seed, num_envs=3, steps=40)
+        sim.set_genomes(np.random.default_rng(0).standard_normal((3, sim.genome_length)) * 2)
+        return sim
+
+    alone = simulator(5)
+    alone.run()
+    first, second, other = simulator(5), simulator(5), simulator(6)
+    for _ in range(40):
+        for sim in (first, other, second):
+            sim.step()
+    for sim in (first, second):
+        np.testing.assert_array_equal(sim.world.robot_pos, alone.world.robot_pos)
+        np.testing.assert_array_equal(sim.world.prey_pos, alone.world.prey_pos)
+    assert not np.array_equal(other.world.robot_pos, alone.world.robot_pos)
+
+
+def test_noise_of_the_kernels():
+    from pybotevolver.sim.kernels import noise_source, normal_pair, permutation, random
+    noise = noise_source(np.random.default_rng(1))
+    u = np.array([random(noise) for _ in range(20000)])
+    z = np.array([normal_pair(noise) for _ in range(10000)])
+    assert 0 <= u.min() and u.max() < 1
+    assert u.mean() == pytest.approx(0.5, abs=0.01) and u.std() == pytest.approx(12 ** -0.5, abs=0.01)
+    np.testing.assert_allclose(z.mean(0), 0, atol=0.04)
+    np.testing.assert_allclose(np.cov(z.T), np.eye(2), atol=0.06)
+    orders = np.array([permutation(noise, 3) for _ in range(6000)])
+    assert np.unique(orders, axis=0, return_counts=True)[1] == pytest.approx(np.full(6, 1000), abs=150)
+
+
+def test_pettingzoo_seeding():
+    pytest.importorskip("pettingzoo")
+    from pettingzoo.test import parallel_seed_test
+    from pybotevolver.rl import RobotParallelEnv
+    parallel_seed_test(lambda: RobotParallelEnv("examples/heterogeneous_rl.conf", steps=50), num_cycles=60)
+
+
 def test_step_without_weights_says_so():
     with pytest.raises(ValueError, match="no weights"):
         pb.make_simulator(small_experiment()).step()

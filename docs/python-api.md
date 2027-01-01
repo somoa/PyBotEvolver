@@ -123,6 +123,8 @@ The simulator always runs a *batch* of worlds: the first axis of every array is 
 seed for each world, and `make_simulator(cfg, seed=1, num_envs=64)` makes 64 worlds from one seed. To compare genomes,
 give one to each world: `sim.set_genomes(genomes)` with shape `(worlds, genome_length)`.
 
+The same seed always repeats the same run, also with other simulators running in between.
+
 To measure the fitness, attach an evaluation function:
 
 ```python

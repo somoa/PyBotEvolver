@@ -252,6 +252,10 @@ def _my_loop_py(pos, out):
 my_loop = _maybe_jit(_my_loop_py)    # compiled once and cached
 ```
 
+For random numbers in a compiled loop, pass it `world.noise` and use `random(noise)`, `normal_pair(noise)` and
+`permutation(noise, n)` from the same module. `np.random` in a compiled loop is shared by all simulators, so they would change
+each other's results.
+
 ## Testing your component
 
 Build a simulator directly and check the arrays:

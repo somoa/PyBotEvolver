@@ -2,7 +2,8 @@
 
 These are the pairwise computations (sensor cones vs. targets, overlapping bodies) whose
 NumPy versions spend most of their time materialising (worlds x robots x targets)
-temporaries. Set the environment variable ``PYBOTEVOLVER_NO_NUMBA=1`` to force the
+temporaries. Kernels that need random numbers get the source of their simulator, ``World.noise``.
+Set the environment variable ``PYBOTEVOLVER_NO_NUMBA=1`` to force the
 NumPy fallback.
 """
 from __future__ import annotations
@@ -28,6 +29,61 @@ def _jit(fn):
     if HAVE_NUMBA:
         return numba.njit(cache=True, fastmath=False)(fn)
     return None
+
+
+def _maybe_jit(fn):
+    """Return the compiled version of a loop kernel, or the plain Python one."""
+    return _jit(fn) if HAVE_NUMBA else fn
+
+
+# ------------------------------------------------------------------------------ random numbers
+# Every simulator has its own source of noise for the kernels, World.noise. Compiled kernels take a few microseconds
+# to accept a NumPy Generator, as long as a whole step of a small simulation, so theirs is the state of a SplitMix64
+# generator (Steele, Lea and Flood 2014), an array with one number. Without Numba it is the Generator of the world.
+
+def noise_source(rng):
+    """The source of random numbers for the kernels of one simulator, which follows from ``rng``."""
+    return rng.integers(0, 2 ** 64, size=1, dtype=np.uint64) if HAVE_NUMBA else rng
+
+
+if HAVE_NUMBA:
+    @numba.njit(cache=True)
+    def random(noise):
+        """A random number from 0 up to, but not including, 1."""
+        noise[0] += np.uint64(0x9E3779B97F4A7C15)
+        z = noise[0]
+        z = (z ^ (z >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+        z = (z ^ (z >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+        z = z ^ (z >> np.uint64(31))
+        return (z >> np.uint64(11)) * (1.0 / 9007199254740992.0)
+
+    @numba.njit(cache=True)
+    def normal_pair(noise):
+        """Two independent random numbers from a normal distribution (Marsaglia's polar method)."""
+        while True:
+            x, y = 2.0 * random(noise) - 1.0, 2.0 * random(noise) - 1.0
+            s = x * x + y * y
+            if 0.0 < s < 1.0:
+                f = math.sqrt(-2.0 * math.log(s) / s)
+                return x * f, y * f
+
+    @numba.njit(cache=True)
+    def permutation(noise, n):
+        """The numbers from 0 to n - 1 in random order."""
+        order = np.arange(n)
+        for i in range(n - 1, 0, -1):
+            j = int(random(noise) * (i + 1))
+            order[i], order[j] = order[j], order[i]
+        return order
+else:
+    def random(noise):
+        return noise.random()
+
+    def normal_pair(noise):
+        return noise.standard_normal(2)
+
+    def permutation(noise, n):
+        return noise.permutation(n)
 
 
 _SQRT_MAGIC = 4606859074900000000
@@ -145,7 +201,7 @@ def light_max(rpos, rori, active, angles, rng_, cutoff, half_open, tpos, tvalid,
 
 
 # ------------------------------------------------------------------------------ collisions
-def _push_same_py(pos, radius, valid, overlap_out, java_math):
+def _push_same_py(pos, radius, valid, overlap_out, java_math, noise):
     """Resolve overlaps between bodies of the same set (Jacobi). Modifies pos in place."""
     E, M = valid.shape
     disp = np.zeros((M, 2))
@@ -171,8 +227,7 @@ def _push_same_py(pos, radius, valid, overlap_out, java_math):
                 length = d - two_r
                 if length < 0:
                     if d == 0:  # same spot: random direction (as in Java)
-                        dx = np.random.standard_normal()
-                        dy = np.random.standard_normal()
+                        dx, dy = normal_pair(noise)
                         d = math.sqrt(dx * dx + dy * dy) + 1e-300
                     k = length / 2.0 / d
                     disp[i, 0] += dx * k
@@ -191,17 +246,17 @@ def _push_same_py(pos, radius, valid, overlap_out, java_math):
 _push_same_nb = _jit(_push_same_py)
 
 
-def push_same(pos, radius, valid, rng, java_math=False):
+def push_same(pos, radius, valid, noise, java_math=False):
     """Push apart overlapping bodies of one set; returns per-body overlap flags (E, M)."""
     E, M = valid.shape
     overlap = np.zeros((E, M), dtype=np.bool_)
     if M < 2:
         return overlap
-    (_push_same_nb if HAVE_NUMBA else _push_same_py)(pos, float(radius), valid, overlap, bool(java_math))
+    (_push_same_nb if HAVE_NUMBA else _push_same_py)(pos, float(radius), valid, overlap, bool(java_math), noise)
     return overlap
 
 
-def _push_cross_py(apos, bpos, ra, rb, avalid, bvalid, mass, java_math, apushing):
+def _push_cross_py(apos, bpos, ra, rb, avalid, bvalid, mass, java_math, apushing, noise):
     """Robot (a) vs prey (b) overlaps: both pushed by half the overlap; prey heavier than the
     number of touching robots stays put (JBotSim 'heavy' prey). Only robots in ``apushing`` count."""
     E, A = avalid.shape
@@ -232,8 +287,7 @@ def _push_cross_py(apos, bpos, ra, rb, avalid, bvalid, mass, java_math, apushing
                 length = d - rr
                 if length < 0:
                     if d == 0:
-                        dx = np.random.standard_normal()
-                        dy = np.random.standard_normal()
+                        dx, dy = normal_pair(noise)
                         d = math.sqrt(dx * dx + dy * dy) + 1e-300
                     k = length / 2.0 / d
                     apos[e, i, 0] += dx * k
@@ -246,28 +300,13 @@ def _push_cross_py(apos, bpos, ra, rb, avalid, bvalid, mass, java_math, apushing
 _push_cross_nb = _jit(_push_cross_py)
 
 
-def push_cross(apos, bpos, ra, rb, avalid, bvalid, mass, rng, java_math=False, apushing=None):
+def push_cross(apos, bpos, ra, rb, avalid, bvalid, mass, noise, java_math=False, apushing=None):
     E, B = bvalid.shape
     if B == 0 or avalid.shape[1] == 0:
         return
     fn = _push_cross_nb if HAVE_NUMBA else _push_cross_py
     fn(apos, bpos, float(ra), float(rb), avalid, bvalid, float(mass), bool(java_math),
-       avalid if apushing is None else apushing)
-
-
-# ------------------------------------------------------------------------------ helpers
-def _maybe_jit(fn):
-    """Return the compiled version of a loop kernel, or the plain Python one."""
-    jitted = _jit(fn)
-    return jitted if jitted is not None else fn
-
-
-def _seed_py(seed):
-    np.random.seed(seed)
-
-
-seed_kernels = _maybe_jit(_seed_py)
-"""Seed the random generator used inside compiled kernels (Numba keeps its own state)."""
+       avalid if apushing is None else apushing, noise)
 
 
 # ------------------------------------------------------------------------------ robots
@@ -290,16 +329,15 @@ def _move_ddr_py(pos, ori, wheel, stop, active, dt, dist_wheels):
 move_ddr = _maybe_jit(_move_ddr_py)
 
 
-def _two_wheel_apply_py(speed, wheel, max_speed, noise, active):
+def _two_wheel_apply_py(speed, wheel, max_speed, spread, active, noise):
     E, N = active.shape
     for e in range(E):
         for n in range(N):
             if not active[e, n]:
                 continue
+            z = normal_pair(noise) if spread > 0 else (0.0, 0.0)
             for k in range(2):
-                v = speed[e, n, k]
-                if noise > 0:
-                    v *= 1.0 + np.random.standard_normal() * noise
+                v = speed[e, n, k] * (1.0 + z[k] * spread)
                 if v < -max_speed:
                     v = -max_speed
                 elif v > max_speed:
@@ -313,19 +351,19 @@ two_wheel_apply = _maybe_jit(_two_wheel_apply_py)
 
 def _prey_picker_apply_py(status, carrying, prey_carrier, prey_pos, prey_active, robot_pos, robot_ori,
                           robot_active, wheel, robot_radius, prey_radius, max_pick, stop_robot, fail_p,
-                          num_drops, java_math):
+                          num_drops, java_math, noise):
     """PreyPickerActuator for every robot, robots visited in random order (as JBotSim)."""
     E, N = status.shape
     P = prey_carrier.shape[1]
     for e in range(E):
-        order = np.random.permutation(N)
+        order = permutation(noise, N)
         for k in range(N):
             n = order[k]
             if not robot_active[e, n]:
                 continue
             st = status[e, n]
             if st == 1:  # PICK
-                if carrying[e, n] < 0 and np.random.random() > fail_p:
+                if carrying[e, n] < 0 and random(noise) > fail_p:
                     best = -1
                     best_len = max_pick
                     for p in range(P):
@@ -379,7 +417,7 @@ sync_carried = _maybe_jit(_sync_carried_py)
 
 # ------------------------------------------------------------------------------ environments
 def _round_forage_update_py(prey_pos, prey_active, prey_carrier, cx, cy, nest_limit, inner, outer, counter,
-                            java_math):
+                            java_math, noise):
     """Enabled prey inside the nest are counted and respawned in the ring [inner, outer]."""
     E, P = prey_active.shape
     for e in range(E):
@@ -388,8 +426,8 @@ def _round_forage_update_py(prey_pos, prey_active, prey_carrier, cx, cy, nest_li
                 dx = prey_pos[e, p, 0] - cx
                 dy = prey_pos[e, p, 1] - cy
                 if _dist(dx, dy, java_math) < nest_limit:
-                    r = np.random.random() * (outer - inner) + inner
-                    a = np.random.random() * TWO_PI
+                    r = random(noise) * (outer - inner) + inner
+                    a = random(noise) * TWO_PI
                     prey_pos[e, p, 0] = r * math.cos(a)
                     prey_pos[e, p, 1] = r * math.sin(a)
                     counter[e] += 1.0

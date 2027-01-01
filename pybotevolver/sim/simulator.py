@@ -10,7 +10,6 @@ from ..config import Config
 from ..registry import lookup, load_plugins, _ensure_loaded
 from .collisions import handle_collisions
 from .failures import Failures
-from .kernels import seed_kernels
 from .robots import create_robot
 from .variation import Variation
 from .world import World
@@ -32,8 +31,9 @@ class Simulator:
     """Runs ``len(seeds)`` independent worlds of the same experiment in lock-step.
 
     ``seeds`` drive each world's initial conditions (prey placement, robot counts...);
-    worlds with equal seeds start identically. ``noise_seed`` seeds the shared generator
-    for in-run noise (wheel noise, pick failures, prey respawn positions).
+    worlds with equal seeds start identically. ``noise_seed`` seeds the random
+    numbers during the run (wheel noise, pick failures, prey respawn positions), which the worlds of
+    this simulator share with each other, and with no other simulator.
     """
 
     def __init__(self, config: Config, seeds: Sequence[int], sample_index: Optional[Sequence[int]] = None,
@@ -55,7 +55,6 @@ class Simulator:
         noise_seed = int(noise_seed if noise_seed is not None else seeds[0]) & 0xFFFFFFFF
         self._noise_seed = noise_seed
         rng = np.random.default_rng(noise_seed)
-        seed_kernels(noise_seed)
         self.world = World(len(seeds), seeds, sample_index, rng=rng, dt=dt)
         # folder of the experiment file, used to find files named relative to it
         self.world.source_dir = (os.path.dirname(os.path.abspath(config.source))

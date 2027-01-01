@@ -21,7 +21,7 @@ import numpy as np
 from ..config import Args
 from ..registry import register
 from .actuators import Actuator
-from .kernels import _maybe_jit
+from .kernels import _maybe_jit, normal_pair, random
 from .robots import DifferentialDriveRobot
 from .sensors import Sensor
 from .world import World
@@ -147,7 +147,7 @@ class KilobotMessageActuator(Actuator):
         self.sent = np.rint(np.clip(self.outgoing, 0.0, 1.0) * 255.0) / 255.0
 
 
-def _hear_neighbors_py(pos, active, reach, noise, loss, crowd, sent, n_message, out):
+def _hear_neighbors_py(pos, active, reach, spread, loss, crowd, sent, n_message, out, noise):
     """[closeness of the closest robot heard, robots heard / crowd, its message...] per robot."""
     E, N = active.shape
     for e in range(E):
@@ -160,11 +160,11 @@ def _hear_neighbors_py(pos, active, reach, noise, loss, crowd, sent, n_message, 
                     continue
                 dx, dy = pos[e, j, 0] - pos[e, n, 0], pos[e, j, 1] - pos[e, n, 1]
                 d2 = dx * dx + dy * dy
-                if d2 >= reach * reach or (loss > 0 and np.random.random() < loss):
+                if d2 >= reach * reach or (loss > 0 and random(noise) < loss):
                     continue
                 d = math.sqrt(d2)
-                if noise > 0:
-                    d += np.random.standard_normal() * noise
+                if spread > 0:
+                    d += normal_pair(noise)[0] * spread
                 heard += 1
                 if d < best:
                     best, who = d, j
@@ -208,7 +208,7 @@ class KilobotNeighborSensor(Sensor):
             sent = radio.sent
         self.readings = np.zeros((w.num_envs, w.num_robots, self.n_values))
         _hear_neighbors(w.robot_pos, w.robot_active & w.robot_working, float(self.range), float(self.noise), float(self.loss),
-                        float(self.crowd), sent, self.message_values, self.readings)
+                        float(self.crowd), sent, self.message_values, self.readings, w.noise)
 
 
 # ----------------------------------------------------------------------------- network outputs

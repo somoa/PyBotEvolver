@@ -45,14 +45,13 @@ def _wall_resolve(pos, radius, walls, wall_active, exists):
 
 def handle_collisions(world: World, robot) -> None:
     w = world
-    rng = w.rng
     w.collided[:] = False
     r = w.robot_radius
     active = w.robot_active
 
     # robot - robot
     if w.num_robots > 1:
-        overlap = push_same(w.robot_pos, r, active, rng, w.java_math)
+        overlap = push_same(w.robot_pos, r, active, w.noise, w.java_math)
         if not robot.ignore_robot_collisions:
             w.collided |= overlap
 
@@ -68,7 +67,7 @@ def handle_collisions(world: World, robot) -> None:
     if w.num_prey > 0:
         enabled = w.prey_enabled
         # robot - prey
-        push_cross(w.robot_pos, w.prey_pos, r, w.prey_radius, active, enabled, w.prey_mass, rng, w.java_math,
+        push_cross(w.robot_pos, w.prey_pos, r, w.prey_radius, active, enabled, w.prey_mass, w.noise, w.java_math,
                    w.robot_working)
         # prey - prey
-        push_same(w.prey_pos, w.prey_radius, enabled, rng, w.java_math)
+        push_same(w.prey_pos, w.prey_radius, enabled, w.noise, w.java_math)

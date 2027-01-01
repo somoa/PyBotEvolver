@@ -3,6 +3,7 @@ import pytest
 
 from pybotevolver import load_config, make_simulator, parse_conf_string
 from pybotevolver.sim import kilobot
+from pybotevolver.sim.kernels import noise_source
 
 BASE = """
 --robots classname={robot},num_robots={n},
@@ -138,8 +139,8 @@ def test_compiled_kernel_matches_python():
     pos, active = rng.uniform(0, 0.3, (5, 12, 2)), rng.random((5, 12)) > 0.2
     sent = rng.random((5, 12, 2))
     a, b = np.zeros((5, 12, 4)), np.zeros((5, 12, 4))
-    kilobot._hear_neighbors(pos, active, 0.1, 0.0, 0.0, 10.0, sent, 2, a)
-    kilobot._hear_neighbors_py(pos, active, 0.1, 0.0, 0.0, 10.0, sent, 2, b)
+    kilobot._hear_neighbors(pos, active, 0.1, 0.003, 0.1, 10.0, sent, 2, a, noise_source(np.random.default_rng(2)))
+    kilobot._hear_neighbors_py(pos, active, 0.1, 0.003, 0.1, 10.0, sent, 2, b, noise_source(np.random.default_rng(2)))
     np.testing.assert_allclose(a, b)
     assert a.any()
 

@@ -13,7 +13,7 @@ import numpy as np
 from ..config import Args, Config, load_config
 from .tasks import build_config, task
 
-# the compiled kernels share one random generator, so simulations in the server take turns
+# simulations in the server take turns
 LOCK = threading.Lock()
 TEST_LAYOUTS = 50
 MAX_FRAMES = 450
