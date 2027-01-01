@@ -68,7 +68,7 @@ def record(cfg: Config, genome=None, seed: int = 1, robots: Optional[int] = None
             actions, act = _actions(sim)
         except AttributeError:               # robots with no wheels, motors or rotors
             actions, act = [], lambda: np.zeros((w.N, 0))
-        frames: Dict[str, list] = {k: [] for k in ("pose", "carry", "values", "acts", "hits", "prey", "z", "prey_z")}
+        frames: Dict[str, list] = {k: [] for k in ("pose", "carry", "values", "acts", "hits", "prey", "z", "prey_z", "lights")}
         score = []
 
         def snap():
@@ -78,6 +78,7 @@ def record(cfg: Config, genome=None, seed: int = 1, robots: Optional[int] = None
             frames["acts"].append(act() * 100)
             frames["hits"].append(w.collided[0].copy())
             score.append(float(np.asarray(ev.get_fitness(), dtype=float)[0]))
+            frames["lights"].append(w.light_pos[0].copy())
             if w.P:
                 seen = w.prey_active[0] & (w.prey_carrier[0] < 0)
                 frames["prey"].append(np.where(seen[:, None], w.prey_pos[0] * 1000, 99999))
@@ -106,6 +107,8 @@ def record(cfg: Config, genome=None, seed: int = 1, robots: Optional[int] = None
                    nests=[[float(x), float(y), float(z), float(r)]
                           for (x, y), z, r in zip(w.nest_pos[0], w.nest_z[0], w.nest_radius[0])],
                    walls=[[float(v) for v in b] for b, on in zip(w.walls[0], w.wall_active[0]) if on])
+        if np.ptp(np.stack(frames["lights"]), axis=0).max(initial=0) > 1e-3:        # they move
+            out["light_pos"] = flat("lights", 1000)
         if sim.failures:
             for key, times in (("stops", sim.failures.break_time), ("blinds", sim.failures.blind_time)):
                 out[key] = [round(t * w.dt, 2) if t <= w.steps else None for t in times[0].tolist()]

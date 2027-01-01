@@ -40,4 +40,4 @@ include = ["pybotevolver*"]
 
 [tool.setuptools.package-data]
 "pybotevolver.web" = ["static/*"]
-"pybotevolver.studio" = ["static/*", "examples/*"]
+"pybotevolver.studio" = ["static/*", "examples/*", "examples/short/*"]

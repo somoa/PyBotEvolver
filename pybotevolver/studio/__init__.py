@@ -10,6 +10,9 @@ Code in a notebook uses these functions, which also work in a plain script or in
 * :mod:`.tools` - the forms of the page that write code.
 * :mod:`.api` - what the Help tab lists.
 * :mod:`.hints` - what to try after an error.
+* :mod:`.library` - the Examples tab: the files in ``examples/short/``.
+* :mod:`.coach` - questions, hints and patterns for someone who writes a robot program.
+* :mod:`.links` - what the cells make and need from each other.
 * :mod:`.kernel` - the process that runs the code of one notebook.
 * :mod:`.files` - notebooks on disk, as ordinary ``.ipynb`` files.
 * :mod:`.server` - the HTTP server (standard library only) and the page in ``static/``.

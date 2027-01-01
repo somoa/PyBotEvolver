@@ -1,11 +1,11 @@
 """Runs the code of one notebook in its own process: ``python -m pybotevolver.studio.kernel``.
 
-The server writes one JSON object per line to its standard input: ``{"op": "run", "cell", "code", "n"}``,
+The server writes one JSON object per line to its standard input: ``{"op": "run", "cell", "code", "n", "goal"}``,
 ``{"op": "interrupt"}``, ``{"op": "complete", "id", "code"}`` or ``{"op": "inspect", "id", "code"}``. The kernel
 answers on its standard output with events, also one per line, which the server passes on to the page:
 
     ready | stream {cell, name, text} | display {cell, place, data} | error {cell, name, value, traceback, line} |
-    done {cell, ok, seconds, variables} | reply {id, ...}
+    guide {cell, guide} | done {cell, ok, seconds, variables} | reply {id, ...}
 
 ``data`` maps MIME types to content, as in a Jupyter notebook. What the page draws itself has the type
 ``application/vnd.pybotevolver.<kind>+json``.
@@ -29,6 +29,7 @@ import threading
 import time
 import traceback
 import types
+from typing import Optional
 
 MIME = "application/vnd.pybotevolver.%s+json"
 MAX_TEXT = 200_000            # characters that one cell may print
@@ -244,7 +245,7 @@ class Kernel:
         importlib.invalidate_caches()
 
     # -- running ---------------------------------------------------------------------------
-    def run(self, cell: str, code: str, n: int) -> None:
+    def run(self, cell: str, code: str, n: int, goal: Optional[str] = None) -> None:
         ev, start, ok = self.events, time.time(), True
         ev.cell, ev.printed, ev.interrupted, self.drawn = cell, 0, False, set()
         name = f"<cell {n}>"
@@ -258,6 +259,7 @@ class Kernel:
                     self._execute(shell_lines(code), code, name)
                 self.figures()
                 ev.flush()
+                self._review(cell, code, goal)
             finally:
                 self.running = ev.interrupted = False
         except KeyboardInterrupt:
@@ -275,6 +277,18 @@ class Kernel:
         except Exception:
             seen = []
         ev.send("done", cell=cell, ok=ok, seconds=round(time.time() - start, 2), variables=seen)
+
+    def _review(self, cell: str, code: str, goal: Optional[str]) -> None:
+        """Try the program of the cell in a few situations, for the help under it."""
+        if "by_hand" not in code:
+            return
+        try:
+            from .coach import of_cell
+            guide = of_cell(self.space, code, goal)
+        except Exception:                # help must never turn a cell that works into one that does not
+            return
+        if guide:
+            self.events.send("guide", cell=cell, guide=guide)
 
     def _execute(self, code: str, shown_code: str, name: str) -> None:
         linecache.cache[name] = (len(shown_code), None, [x + "\n" for x in shown_code.split("\n")], name)
@@ -314,7 +328,7 @@ class Kernel:
     def loop(self) -> None:
         while True:
             job = self.jobs.get()
-            self.run(job["cell"], job["code"], job["n"])
+            self.run(job["cell"], job["code"], job["n"], job.get("goal"))
 
     # -- looking around ----------------------------------------------------------------------
     def variables(self) -> list:

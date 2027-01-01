@@ -28,12 +28,13 @@ class World extends Arena {
       disc(x, up({ y, z }), r); g.fillStyle = this.c.nest; g.fill();
       g.strokeStyle = this.c.food; g.lineWidth = 1.5 * px; g.stroke();
     }
-    for (const [x, y, r] of d.lights) {
+    d.lights.forEach(([x, y, r], k) => {
+      if (d.light_pos) [x, y] = [0, 1].map(i => d.light_pos[2 * (scene.now * d.lights.length + k) + i] / 1000);
       const glow = g.createRadialGradient(x, y, r, x, y, r * 11);
       glow.addColorStop(0, this.c.lamp + '88'); glow.addColorStop(1, this.c.lamp + '00');
       disc(x, y, r * 11); g.fillStyle = glow; g.fill();
       disc(x, y, r); g.fillStyle = this.c.lamp; g.fill();
-    }
+    });
     super.paint(scene, up, side);
     const r = Math.max(d.radius, 5.5 * px);
     robots.forEach((p, n) => {              // the other groups of robots
@@ -112,17 +113,19 @@ const score = () => { const value = h('strong'), label = h('span', { class: 'sof
 
 class ReplayView {
   constructor(data, fresh) {
-    const s = score();
+    const s = this.last = score();
     this.about = h('span', { class: 'soft' });
+    this.notes = h('ul', { class: 'notes', hidden: true });
     this.title = h('b');
     this.player = new Player(fresh);
     this.player.onscore = v => { s.value.textContent = digits(v); s.label.textContent = 'score so far'; };
-    this.dom = h('div', { class: 'result' }, h('div', { class: 'result-head' }, h('div', {}, this.title, this.about), s.dom), this.player.dom);
+    this.dom = h('div', { class: 'result' }, h('div', { class: 'result-head' }, h('div', {}, this.title, this.about), s.dom), this.player.dom, this.notes);
     this.update(data);
   }
   update(d) {
     this.title.textContent = d.title;
     this.about.textContent = `${d.robots} ${d.robots === 1 ? 'robot' : 'robots'}, layout ${d.seed}. Click a robot to see what it senses.`;
+    this.notes.replaceChildren(...(d.notes || []).map(t => h('li', {}, t))); this.notes.hidden = !d.notes?.length;
     this.player.show(d);
   }
 }
@@ -196,6 +199,7 @@ class ScoresView {
   }
 }
 
+export const replay = (data, fresh) => new ReplayView(data, fresh);
 const VIEWS = { replay: ReplayView, training: TrainingView, curves: CurvesView, scores: ScoresView };
 const OWN = /^application\/vnd\.pybotevolver\.(\w+)\+json$/;
 
@@ -213,8 +217,8 @@ export function output(o, fresh, markdown) {
   const data = o.data || {}, own = Object.keys(data).find(k => VIEWS[k.match(OWN)?.[1]]);
   if (own) {
     try {
-      const view = new VIEWS[own.match(OWN)[1]](data[own], fresh);
-      return { dom: view.dom, update: view.update && (x => { if (x.data[own]) view.update(x.data[own]); }) };
+      const kind = own.match(OWN)[1], view = new VIEWS[kind](data[own], fresh);
+      return { kind, get name() { return view.title?.textContent || ''; }, get score() { return view.s?.value.textContent || ''; }, get about() { return view.about?.textContent || ''; }, dom: view.dom, update: view.update && (x => { if (x.data[own]) view.update(x.data[own]); }) };
     } catch (e) { console.error(e); }          // an old or damaged file: its text will do
   }
   const text = data['text/plain'] || '';

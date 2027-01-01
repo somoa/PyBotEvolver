@@ -105,7 +105,7 @@ export function codeEditor(parent, source, { help, keys, onchange, onfocus, code
       history(), drawSelection(), highlightSpecialChars(), indentOnInput(), bracketMatching(), indentUnit.of('    '), EditorState.tabSize.of(4), looks, wrong,
       EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: code ? 'false' : 'true' }),
       ...(code ? [python(), syntaxHighlighting(colours), closeBrackets(), autocompletion({ icons: false }),
-        EditorState.languageData.of(() => words), about(help), placeholder('Write Python here, or add code with the tools')]
+        EditorState.languageData.of(() => words), about(help), placeholder('Write Python here, or press Add a step')]
         : [EditorView.lineWrapping, placeholder('Write text here. # makes a heading, **bold**, `code`')]),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...completionKeymap, indentWithTab]),
       EditorView.updateListener.of(u => { if (u.docChanged) onchange(u.state.doc.toString()); if (u.focusChanged && u.view.hasFocus) onfocus(); }),
@@ -118,12 +118,23 @@ export function codeEditor(parent, source, { help, keys, onchange, onfocus, code
     // on a new line under the cursor, as far to the right as the line there
     insert: text => {
       const line = view.state.doc.lineAt(view.state.selection.main.head), empty = !line.text.trim();
-      const pad = line.text.match(/^\s*/)[0] + (/:\s*(#.*)?$/.test(line.text) ? '    ' : ''), body = text.split('\n').map(l => l && pad + l).join('\n');
+      const deep = line.text.match(/^\s*/)[0], pad = /^(elif|else)\b/.test(text) && !/^\s*(if|elif)\b/.test(line.text) ? deep.slice(4) : deep + (/:\s*(#.*)?$/.test(line.text) ? '    ' : ''), body = text.split('\n').map(l => l && pad + l).join('\n');
       const from = empty ? line.from : line.to, put = (empty ? '' : '\n') + body;
       view.dispatch({ changes: { from, to: line.to, insert: put }, selection: { anchor: from + put.length }, annotations: isolateHistory.of('full') });
       view.focus();
     },
     set: text => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, annotations: isolateHistory.of('full') }),
+    // under the last line of a function, or at the cursor if that is inside the function
+    into: name => {
+      const doc = view.state.doc, all = doc.toString().split('\n'), top = all.findIndex(l => new RegExp(`^def\\s+${name}\\b`).test(l));
+      if (top < 0) return;
+      let end = top;
+      for (let k = top + 1; k < all.length && (/^\s/.test(all[k]) || !all[k]); k++) if (all[k].trim()) end = k;
+      const now = doc.lineAt(view.state.selection.main.head).number - 1;
+      const at = now > top && now <= end ? now : /^\s*return\b/.test(all[end]) ? end - 1 : end;
+      view.dispatch({ selection: { anchor: doc.line(at + 1).to } });
+    },
+    measure: () => requestAnimationFrame(() => view.requestMeasure()),
     mark: line => view.dispatch({ effects: setWrong.of(line) }),
     destroy: () => view.destroy(),
   };

@@ -4,6 +4,9 @@ You can add sensors, actuators, environments, fitness functions, networks and
 populations without changing PyBotEvolver itself. Write them in a Python file, register
 them with a name, and list the file in the experiment's `--plugins` section.
 
+The [Swarm Studio](studio.md#examples) has a runnable example of each part, under **Examples**, **Extend it**. There you can
+write a class in a notebook cell and use it straight away, without a file.
+
 A complete working example is in `examples/custom_task.py` and `examples/custom_task.conf`.
 
 ## Plugins

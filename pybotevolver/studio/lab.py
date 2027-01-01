@@ -483,6 +483,20 @@ def _controller(what, genome):
     return cfg, genome, title
 
 
+def _notes(d: Dict[str, Any]) -> List[str]:
+    """What stands out in a trial of someone's own program, as something to think about."""
+    pose = np.array(d["pose"], dtype=float).reshape(d["frames"], d["robots"], 3)
+    way = np.linalg.norm(np.diff(pose[..., :2], axis=0), axis=-1).sum(0) / 1000
+    touching = np.array(d["hits"], dtype=bool).reshape(d["frames"], d["robots"]).mean()
+    out, still = [], int((way < 2 * d["radius"]).sum())
+    if still:
+        out.append(f"{still} of {d['robots']} robots hardly moved. What were they waiting for?" if still < d["robots"]
+                   else "The robots hardly moved. What does your program tell them when nothing is in sight?")
+    if touching > 0.15:
+        out.append(f"The robots were touching something {100 * touching:.0f}% of the time. Could they notice it earlier?")
+    return out
+
+
 def watch(what: Union[Config, Training], genome: Optional[np.ndarray] = None, seed: int = 1, robots: Optional[int] = None,
           stopped: int = 0, blind: int = 0) -> Replay:
     """Simulate one trial and show it.
@@ -491,7 +505,11 @@ def watch(what: Union[Config, Training], genome: Optional[np.ndarray] = None, se
     network. ``seed`` picks the layout, ``robots`` changes how many there are, and ``stopped`` robots break down and
     ``blind`` ones lose their sensors halfway."""
     cfg, g, title = _controller(what, genome)
-    return Replay(_record.record(cfg, g, int(seed), robots, int(stopped), int(blind)), title)
+    recording = _record.record(cfg, g, int(seed), robots, int(stopped), int(blind))
+    ctrl = cfg.get("--controllers")
+    if ctrl is not None and ctrl.classname() == "ProgramController" and not stopped and not blind:
+        recording["notes"] = _notes(recording)
+    return Replay(recording, title)
 
 
 def evaluate(what: Union[Config, Training], genome: Optional[np.ndarray] = None, layouts: int = 50,

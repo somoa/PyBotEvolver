@@ -70,7 +70,9 @@ def suggest(e: BaseException, source: str, line: Optional[int], space: Dict[str,
             out.append(hint("Or choose a robot or a task with that sensor, with the Experiment tool."))
     elif isinstance(e, NameError) and getattr(e, "name", None):
         name = e.name
-        if name in IMPORTS:
+        if set(name) == {"_"}:
+            out.append(hint("Fill in the blanks: put your own numbers or names where it says ___."))
+        elif name in IMPORTS:
             out.append(hint(f"Import {name} first.", with_import(source, name)))
         else:
             for x in close(name, [*space, *IMPORTS, *dir(builtins)]):
