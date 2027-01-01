@@ -42,17 +42,21 @@ function setupFields(lab, setup, redraw) {
     get: (_, k) => (k in setup.shared ? setup.shared : setup.training)[k],
     set: (_, k, v) => { (k in setup.shared ? setup.shared : setup.training)[k] = v; return true; },
   }), all = [...m.params, ...lab.shared];
+  // first what everybody chooses. The rest has good values already
+  const world = task(setup.task).params[setup.robot], first = world.filter(p => p.key === 'robots' || p.key === 'goal'), folded = (key, title, ...kids) =>
+    h('details', { class: 'more part', open: open.has(key), ontoggle: e => { if (e.target.className.includes('part')) open[e.target.open ? 'add' : 'delete'](key); } }, h('summary', {}, title), ...kids);
   return [
     pick('Robot', 'robot', lab.robots, changeWorld), h('p', { class: 'soft' }, lab.robots.find(r => r.id === setup.robot).about),
     pick('Task', 'task', usable, changeWorld), h('p', { class: 'soft' }, task(setup.task).about),
-    h('h3', {}, 'Swarm and arena'), ...settings('world', task(setup.task).params[setup.robot], setup.world, () => {}),
-    h('h3', {}, 'Training'),
-    pick('Method', 'method', lab.methods.filter(x => x.id !== 'rl' || lab.rl), () => { setup.training = defaults(method(setup.method).params); redraw(); }),
-    h('p', { class: 'soft' }, m.about + (lab.rl ? '' : ' For deep RL, install PyTorch: pip install torch.')),
-    ...settings('training', all, values, (p, old) => {
-      if (p.suits) { const usual = (c, q) => p.suits[c]?.[q.key] ?? q.default; for (const q of all) if (q !== p && values[q.key] === usual(old, q)) values[q.key] = usual(values[p.key], q); }
-      if (all.some(q => q.when && p.key in q.when)) redraw();
-    }),
+    ...settings('first', first, setup.world, redraw),
+    folded('part-world', 'Arena and sensors', ...settings('world', world.filter(p => !first.includes(p)).map(p => ({ ...p, more: false })), setup.world, redraw)),
+    folded('part-training', `Training: ${m.name.toLowerCase().replace('rl', 'RL')}`,
+      pick('Method', 'method', lab.methods.filter(x => x.id !== 'rl' || lab.rl), () => { setup.training = defaults(method(setup.method).params); redraw(); }),
+      h('p', { class: 'soft' }, m.about + (lab.rl ? '' : ' For deep RL, install PyTorch: pip install torch.')),
+      ...settings('training', all, values, (p, old) => {
+        if (p.suits) { const usual = (c, q) => p.suits[c]?.[q.key] ?? q.default; for (const q of all) if (q !== p && values[q.key] === usual(old, q)) values[q.key] = usual(values[p.key], q); }
+        if (all.some(q => q.when && p.key in q.when)) redraw();
+      })),
   ];
 }
 function newSetup(lab) {
@@ -64,9 +68,9 @@ function newSetup(lab) {
 export class Tools {
   constructor(catalogue, { names, abilities, submit }) {
     Object.assign(this, { catalogue, names, abilities, submit });
-    const groups = [...new Set(catalogue.tools.map(t => t.group))];
-    $('tool-list').append(...groups.flatMap(g => [h('h2', {}, g), ...catalogue.tools.filter(t => t.group === g).map(t =>
-      h('button', { type: 'button', class: 'tool', onclick: () => this.open(t.id) }, h('b', {}, t.name), h('span', {}, t.about)))]));
+    const item = t => h('button', { type: 'button', class: 'tool', onclick: () => this.open(t.id) }, h('b', {}, t.name), h('span', {}, t.about));
+    $('tool-list').append(h('h2', {}, 'Add a step'), ...catalogue.tools.filter(t => !t.rare).map(item),
+      h('details', { class: 'more' }, h('summary', {}, 'More steps'), ...catalogue.tools.filter(t => t.rare).map(item)));
     $('tool-form').addEventListener('submit', e => { e.preventDefault(); this.send(e.submitter?.value === 'run'); });
   }
   // cell: the one to change, or nothing to make a new one
@@ -86,9 +90,9 @@ export class Tools {
       return [f.key, f.default];
     }));
     Object.assign(this.values, chosen);
-    $('tool-list').hidden = $('next').hidden = true;
+    $('tool-list').hidden = $('next').hidden = $('known').hidden = true;
     $('tool-form').hidden = false;
-    this.draw();
+    this.draw(); this.tell();
     $('side').scrollTop = 0;
     $('tool-form').querySelector('h2').focus();
   }
@@ -104,18 +108,20 @@ export class Tools {
     this.unsure = !has && this.tool.fields.some(f => f.needs || f.options?.some(o => o.needs));
     return fields;
   }
-  close() { this.tool = null; $('tool-form').hidden = true; $('tool-list').hidden = $('next').hidden = false; }
+  // the robots beside the form follow it
+  tell() { this.onsetup?.(this.tool?.id === 'experiment' ? this.values.setup : null); }
+  close() { this.tool = null; this.tell(); $('tool-form').hidden = true; $('tool-list').hidden = $('next').hidden = $('known').hidden = false; }
   draw() {
     const t = this.tool, focus = document.activeElement?.closest?.('.setting')?.querySelector('label')?.textContent;
     const again = () => this.draw();
     const suited = this.suited(), what = this.values.what;
-    const note = this.partly ? `Shows only what works with ${what}.` : this.unsure ? `Run the cell that makes ${what} first, to see here only what works with it.` : '';
-    const fields = t.fields.flatMap(f => f.type === 'setup' ? setupFields(this.catalogue.lab, this.values[f.key], again) : []);
+    const note = this.partly ? `Shows only what works with ${what}.` : this.unsure ? `Run the step that makes ${what} first, to see here only what works with it.` : '';
+    const fields = t.fields.flatMap(f => f.type === 'setup' ? setupFields(this.catalogue.lab, this.values[f.key], () => { again(); this.tell(); }) : []);
     const plain = settings('tool-' + t.id, suited.filter(f => f.type !== 'setup'), this.values, p => { if (p.type === 'variable' || t.fields.some(q => q.when && p.key in q.when)) again(); }, this.names);
     this.wrong = h('p', { class: 'wrong', role: 'alert', hidden: true });
     $('tool-form').replaceChildren(
-      h('button', { type: 'button', class: 'link', onclick: () => this.close() }, 'All tools'),
-      h('h2', { tabIndex: -1 }, t.name), h('p', { class: 'soft' }, t.about), note && h('p', { class: 'soft', id: 'fit' }, note), ...plain, ...fields,
+      h('button', { type: 'button', class: 'link', onclick: () => this.close() }, 'All steps'),
+      h('h2', { tabIndex: -1 }, t.name), h('p', { class: 'soft' }, t.about), note && h('p', { class: 'soft', id: 'fit' }, note), ...fields, ...plain,
       h('div', { class: 'go' }, this.wrong,
         h('button', { type: 'submit', value: 'run', class: 'primary' }, this.cell ? 'Change and run' : 'Add and run'),
         h('button', { type: 'submit', value: 'add' }, this.cell ? 'Change' : 'Add')));

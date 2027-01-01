@@ -1,14 +1,14 @@
 // The Help tab, the names that the editor suggests from it, and ideas for what to do next.
 import { $, h } from './util.js';
 
-const KEYS = [['Shift+Enter', 'Run the cell and go to the next'], ['Ctrl or Cmd+Enter', 'Run the cell'], ['Alt+Enter', 'Run the cell and add one below'],
+const KEYS = [['Shift+Enter', 'Run the step and go to the next'], ['Ctrl or Cmd+Enter', 'Run the step'], ['Alt+Enter', 'Run the step and add one below'],
   ['Ctrl+Space', 'Suggest what can come here'], ['Ctrl or Cmd+S', 'Save now (it also saves by itself)'], ['name? in a cell', 'Tells what name is, such as watch?']];
 const SENSE = { light: 'the light', robots: 'other robots', food: 'food', nest: 'the nest', walls: 'walls', infrared: 'anything close', carrying: 'whether it carries food', speed: 'its own speed' };
 
 export class Help {
   // insert(code, whole): put it in the notebook, as a cell of its own if `whole`
-  constructor(api, { fits, abilities, insert }) {
-    Object.assign(this, { api, fits, abilities, insert, items: api.sections.flatMap(s => s.items.map(x => ({ ...x, section: s.id }))), newest: null });
+  constructor(api, { fits, abilities, insert, using, example }) {
+    Object.assign(this, { api, fits, abilities, insert, using, example, items: api.sections.flatMap(s => s.items.map(x => ({ ...x, section: s.id }))), newest: null });
     this.nodes = [];
     const block = (heading, about, kids) => { const dom = h('div', {}, h('h2', {}, heading), about && h('p', { class: 'soft' }, about), ...kids.map(k => k[0])); this.nodes.push({ dom, kids }); return dom; };
     $('help-list').append(
@@ -22,8 +22,10 @@ export class Help {
   }
   node(x, whole) {
     const dom = h('details', { class: 'api' }, h('summary', {}, x.call), h('p', {}, x.about), x.example && h('pre', {}, x.example),
-      x.example && h('button', { type: 'button', onclick: () => this.insert(x.example, whole) }, whole ? 'Add as a cell' : 'Insert at the cursor'));
+      x.example && h('button', { type: 'button', onclick: () => this.insert(x.example, whole) }, whole ? 'Add as a step' : 'Insert at the cursor'));
     dom.dataset.name = x.name;
+    const seen = this.using(x.name).slice(0, 3);
+    if (seen.length) dom.append(h('p', { class: 'see' }, 'Used in ', ...seen.flatMap((e, k) => [k ? ', ' : '', h('button', { type: 'button', class: 'link', onclick: () => this.example(e.id) }, e.title)])));
     return dom;
   }
   search() {
@@ -56,7 +58,7 @@ export class Help {
   robots(list) {
     const known = list.filter(x => x[1]), last = known.at(-1);
     this.newest = last?.[0] ?? null;
-    if (!last) return $('help-robots').replaceChildren(h('h2', {}, 'What your robots have'), h('p', { class: 'soft' }, 'Run a cell that makes an experiment. The sensors of its robots are listed here.'));
+    if (!last) return $('help-robots').replaceChildren(h('h2', {}, 'What your robots have'), h('p', { class: 'soft' }, 'Choose robots and a task first. The sensors of its robots are listed here.'));
     const [name, has] = last, senses = this.api.senses.filter(s => has.includes(s));
     const moves = this.items.filter(x => x.section === 'me' && x.needs.length && x.name !== 'me.sense' && this.fits(x.needs, has));
     const chip = (label, code, title) => h('button', { type: 'button', title, onclick: () => this.insert(code, false) }, label);
@@ -82,16 +84,19 @@ export class Help {
   functions() { return this.items.filter(x => x.section === 'functions').map(x => ({ label: x.name, info: `${x.call}: ${x.about}`, imports: true })); }
 }
 
-// names(of): what the notebook has. Up to three ideas that fit it
-export function nextSteps(names, abilities) {
+// names(of): what the notebook has. cells: its cells. Up to three ideas for something that it does not have yet
+export function nextSteps(names, abilities, cells) {
   const experiments = names('experiment'), results = names('result'), programs = names('program'), e = experiments.at(-1), r = results.at(-1), out = [];
+  const has = (tool, test = () => true) => cells.some(c => c.metadata.studio?.tool === tool && test(c.metadata.studio.values));
   const step = (tool, title, why, values) => out.push({ tool, title, why, values });
-  if (!e) { step('experiment', 'Make an experiment', 'Choose a robot and a task. Everything else starts from one.', {}); return out; }
-  if (!r) step('train', `Train ${e}`, 'Let the robots learn the task by themselves.', { what: e });
-  else step('evaluate', `Test ${r}`, 'One good trial can be luck. Score it on 50 new layouts.', { what: r });
-  if (results.length > 1) step('curves', `Compare ${results.at(-2)} and ${r}`, 'See which one learned faster.', { first: results.at(-2), second: r });
+  if (!e) { step('experiment', 'Choose robots and a task', 'Everything else starts from this.', {}); return out; }
+  if (!r) step('train', 'Train the robots', 'Let them learn the task by themselves.', { what: e });
+  else if (!has('evaluate', v => v.what === r)) step('evaluate', 'Test what they learned', 'One good trial can be luck. Score it on 50 new layouts.', { what: r });
+  if (results.length > 1 && !has('curves')) step('curves', 'Compare the two trainings', 'See which one learned faster.', { first: results.at(-2), second: r });
   if (!programs.length) step('program', 'Program the robots yourself', 'Can your own rules beat the training?', { what: e });
-  if (r && out.length < 3) step('evaluate', `Break some robots of ${r}`, 'Does the swarm cope when two robots stop halfway?', { what: r, stopped: 2 });
-  if (r && out.length < 3) step('fitness', 'Invent your own score', 'Another score teaches the robots something else.', { what: e });
+  else if (!has('evaluate', v => programs.includes(v.what))) step('evaluate', 'Test your program', 'Score your rules on 50 new layouts.', { what: programs.at(-1) });
+  if (r && !has('watch', v => v.stopped) && !has('evaluate', v => v.stopped)) step('watch', 'Let two robots break down', 'Do the others make up for them?', { what: r, stopped: 2 });
+  if (r && !has('fitness')) step('fitness', 'Invent your own score', 'Another score teaches the robots something else.', { what: e });
+  if (r && !has('sensor')) step('sensor', 'Give the robots a new sensor', 'Does it help them to know more?', { what: e });
   return out.slice(0, 3);
 }

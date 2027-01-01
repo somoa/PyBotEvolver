@@ -2,6 +2,7 @@
 code and the server."""
 import json
 import os
+import sys
 import threading
 import time
 import urllib.error
@@ -12,7 +13,8 @@ import numpy as np
 import pytest
 
 from pybotevolver import load_config, make_simulator, parse_conf_string
-from pybotevolver.studio import api, by_hand, curves, evaluate, files, hints, lab, tools, train, watch, with_fitness, with_sensor
+from pybotevolver.studio import (api, by_hand, coach, curves, evaluate, files, hints, lab, library, links, tools, train, watch, with_fitness,
+                                  with_sensor)
 from pybotevolver.studio.server import KernelProcess, make_server
 from pybotevolver.web import tasks
 
@@ -346,6 +348,78 @@ def test_other_hints():
     assert fixes("1 / 0") == []
 
 
+# ------------------------------------------------------------------------------- short examples
+@pytest.mark.parametrize("example", [f[:-3] for f in sorted(os.listdir(library.FOLDER)) if f.endswith(".py")])
+def test_every_short_example_runs(example, tmp_path, monkeypatch):
+    plt = pytest.importorskip("matplotlib")
+    plt.use("Agg")
+    monkeypatch.chdir(tmp_path)
+    x = library.find(example)
+    assert x["title"] and x["about"].endswith(".") and x["group"] in library.GROUPS
+    assert x["cells"][0]["source"].startswith("## ") and "**Change it**" in x["cells"][-1]["source"]
+    space = {"__name__": "__main__"}
+    for k, c in enumerate(x["cells"]):
+        if c["cell_type"] != "code":
+            continue
+        if k != x["start"]:                       # the page may give the experiment another name
+            assert not any("experiment" in line.split("#", 1)[1] for line in c["source"].split("\n") if "#" in line)
+        exec(compile(c["source"], example, "exec"), space)
+        if k == x["start"]:
+            assert tools.fits(x["needs"], lab.abilities(space["experiment"])), "its own experiment must fit"
+            population = space["experiment"]["--population"]
+            for key, value in (("size", 12), ("generations", 2), ("samples", 1)):
+                population.set(key, value)
+    sys.modules["matplotlib.pyplot"].close("all") if "matplotlib.pyplot" in sys.modules else None
+
+
+def test_a_light_that_moves_is_recorded():
+    x = library.find("45-own-world")
+    space = {}
+    for c in x["cells"][:3]:
+        if c["cell_type"] == "code":
+            exec(c["source"], space)
+    d = watch(space["circling"]).data()
+    assert len(d["light_pos"]) == 2 * d["frames"] and "light_pos" not in watch(experiment()).data()
+
+
+# ------------------------------------------------------------------------------- what cells need, and hints for a program
+def test_what_a_cell_makes_and_needs():
+    a = links.analyse("import numpy as np\nfrom pybotevolver.studio import train\n\nresult = train(experiment)")
+    assert a["makes"] == ["result"] and a["needs"] == ["experiment"] and set(a["imports"]) == {"np", "train"} and a["stage"] == "train"
+    assert links.analyse("x = [i for i in y]\ndef f(a):\n    return a + w")["needs"] == ["w", "y"]
+    assert links.analyse("x = (")["makes"] == []
+    a = links.analyse(tools.write("experiment", {})["code"])
+    assert a["stage"] == "setup" and "find the light" in a["summary"]
+
+
+def review(code, cfg, goal=None):
+    space = dict(experiment=cfg)
+    exec(code, space)
+    return coach.review("robot", by_hand(cfg, space["robot"]), goal)
+
+
+def test_the_coach_checks_a_program_and_never_gives_the_answer():
+    cfg = experiment()
+    empty = review("def robot(me):\n    pass", cfg)
+    failed = [c for c in empty["checks"] if not c["ok"]]
+    assert failed
+    for c in failed:
+        assert "?" in c["ask"] and c["hint"] and ("___" in c["pattern"] or c["id"].startswith("read-"))
+    good = review("""
+def robot(me):
+    light = me.sense("light")
+    if light.front and light.front == light.strongest:
+        me.wheels(1, 1)
+    elif light.left > light.right:
+        me.wheels(-0.3, 0.3)
+    else:
+        me.wheels(0.3, -0.3)""", cfg)
+    assert sum(c["ok"] for c in good["checks"]) > sum(c["ok"] for c in empty["checks"])
+    for task, robot in (("forage", "basic"), ("spread", "epuck2"), ("light", "kilobot"), ("cross", "crazyflie")):
+        other = tasks.build_config(tasks.clean_setup(dict(task=task, robot=robot)))
+        assert all("___" in c["pattern"] for c in review("def robot(me):\n    pass", other)["checks"] if "me.sense" not in c["pattern"])
+
+
 # ------------------------------------------------------------------------------- files
 def test_examples_are_up_to_date():
     for e in files.examples():
@@ -448,6 +522,16 @@ def test_running_cells(notebook):
     assert len(notebook.run("print('y' * 10**6)")["text"]) < 300_000
     assert notebook.kernel.ask("complete", "x.bit_l")["names"] == ["bit_length"]
     assert notebook.kernel.ask("inspect", "x")["text"] == "x = 41" and notebook.kernel.ask("inspect", "nope")["text"] == ""
+
+
+def test_the_page_gets_hints_for_a_program(notebook):
+    assert notebook.run(tools.write("experiment", {})["code"])["ok"]
+    cell = notebook.start(tools.write("program", dict(what="experiment"))["code"])
+    events = notebook.until(lambda e: e["type"] == "done" and e["cell"] == cell)
+    guide = next(e["guide"] for e in events if e["type"] == "guide")
+    assert guide["goal"] == "light" and any(not c["ok"] for c in guide["checks"])
+    assert notebook.kernel.describe()["ran"][cell]["n"] == events[-1]["n"]
+    assert "Fill in the blanks" in notebook.run("1 + ___")["error"]["hints"][0]["text"]
 
 
 def test_an_error_leaves_out_the_cells_that_wait(notebook):
@@ -564,7 +648,7 @@ def test_a_notebook_over_http(studio):
         assert status in (200, 201), raw
         return json.loads(raw)
     c = ok("/api/catalogue")
-    assert "PhototaxisEnvironment" in c["words"] and len(c["examples"]) == 5 and {t["id"] for t in c["tools"]} >= {"experiment", "program"}
+    assert "PhototaxisEnvironment" in c["words"] and len(c["examples"]) == 6 and c["library"]["items"] and {t["id"] for t in c["tools"]} >= {"experiment", "program"}
     name = ok("/api/notebooks", "POST", dict(example=c["examples"][0]["id"]))["name"]
     at = "/api/notebooks/" + urllib.parse.quote(name)
     d = ok(at)
@@ -583,6 +667,13 @@ def test_a_notebook_over_http(studio):
     assert b"# %% [markdown]" in call(studio, at + "/script")[1]
     new = "/api/notebooks/" + ok(at + "/rename", "POST", dict(name="renamed"))["name"]
     assert ok(new)["kernel"]["state"] == "ready" and call(studio, at)[0] == 404      # Python went with it
+    made = ok("/api/notebooks", "POST", dict(library="12-memory"))["name"]
+    assert made == "Remember something" and "me.memory" in json.dumps(ok("/api/notebooks/" + urllib.parse.quote(made))["notebook"])
+    ok("/api/notebooks/" + urllib.parse.quote(made), "DELETE")
+    assert call(studio, "/api/notebooks", "POST", dict(library="../server"))[0] == 404
+    assert ok("/api/analyse", "POST", dict(cells=[dict(id="a", code="x = y")]))["a"]["needs"] == ["y"]
+    assert ok("/api/preview", "POST", dict(setup=dict(task="light", method="evolution")))["robots"] == 5
+    assert call(studio, "/api/preview", "POST", dict(setup=dict(task="nothing")))[0] == 400
     assert ok("/api/write", "POST", dict(tool="train", values={}))["makes"] == {"result": "result"}
     assert call(studio, "/api/write", "POST", dict(tool="train", values=dict(name="1")))[0] == 400
     ok(new, "DELETE")

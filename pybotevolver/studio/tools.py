@@ -227,25 +227,22 @@ def {f}(me):
         body = f'''
 def {f}(me):
     """Called for every robot, 10 times per second of the trial."""
-    # me.sense("infrared") is what a sensor reads. It has .front, .left, .back, .right and .strongest, from 0 to 1.
-    # me.memory is a dict that the robot keeps during the trial. me.time is in seconds. me.number is which robot it is.
+    # The Help tab lists what this robot can sense and do. Type me. to see it here.
     me.fly(0.3, 0.1, 0)       # forward, turn left and climb, from -1 to 1
 '''
     elif v["behaviour"] == "motors":
         body = f'''
 def {f}(me):
     """Called for every robot, 10 times per second of the trial."""
-    # me.memory is a dict that the robot keeps during the trial. me.time is in seconds. me.number is which robot it is.
+    # The Help tab lists what this robot can sense and do. Type me. to see it here.
     me.motors(1, 1)       # the left and right vibration motor, from 0 to 1
 '''
     else:
         body = f'''
 def {f}(me):
     """Called for every robot, 10 times per second of the trial."""
-    # me.sense("light") is what a sensor reads. It has .front, .left, .back, .right and .strongest, from 0 to 1.
-    #     Others: "robots", "food", "nest", "walls", "infrared", "carrying"
-    # me.memory is a dict that the robot keeps during the trial. me.time is in seconds. me.number is which robot it is.
-    me.wheels(0.5, 0.5)       # left and right, from -1 to 1
+    # The Help tab lists what this robot can sense and do. Type me. to see it here.
+    me.wheels(0.5, 0.5)       # the speed of the left and the right wheel, from -1 to 1
 '''
     if what == "seeing":
         body += f'''
@@ -377,33 +374,35 @@ MADE = "The original experiment stays as it is."
 
 TOOLS: List[Dict[str, Any]] = [
     dict(id="experiment", name="Experiment", group="Set up", write=_experiment, makes=dict(name="experiment"),
-         about="Choose a robot, a task and a way to train. You get the experiment as text that you can edit.",
+         about="Choose a robot and a task. The robots at the side show your choice.",
          fields=[name("name", "Name", "experiment"), dict(key="setup", type="setup", label="")]),
-    dict(id="fitness", name="Your own score", group="Set up", write=_fitness, makes=dict(made="experiment"),
+    dict(id="fitness", rare=True, name="Your own score", group="Set up", write=_fitness, makes=dict(made="experiment"),
          about="A function that gives points to the robots. Training looks for robots that get many.",
          fields=[variable("what", "Experiment", "experiment", "experiment")]
          + [dict(number(k, label, d, 0, 3, 0.5), **NEEDS.get(k, {})) for k, label, d, *_ in PARTS]
          + [name("name", "Name of the function", "my_score"), name("made", "Name of the new experiment", "scored", MADE)]),
-    dict(id="sensor", name="Your own sensor", group="Set up", write=_sensor, makes=dict(made="experiment"),
+    dict(id="sensor", rare=True, name="Your own sensor", group="Set up", write=_sensor, makes=dict(made="experiment"),
          about="A function that tells each robot something. The neural network gets it as one more input.",
          fields=[variable("what", "Experiment", "experiment", "experiment"),
                  suited(choice("senses", "What it senses", "neighbours", [(k, x[0]) for k, x in SENSORS.items()]),
                         nest=["a nest"], light=["a light"]),
                  name("name", "Name of the function", "my_sensor"), name("made", "Name of the new experiment", "sensing", MADE)]),
-    dict(id="program", name="Program a robot", group="Run", write=_program, makes=dict(made="program"),
-         about="Drive the robots with your own rules instead of a neural network.",
+    dict(id="program", name="Program the robots", group="Run", write=_program, makes=dict(made="program"),
+         about="Drive the robots with your own rules. You get questions, hints and patterns while you write them.",
          fields=[variable("what", "Experiment", "experiment", "experiment"),
-                 suited(choice("behaviour", "Start from", "follow", [
-                     ("follow", "Drive towards something"), ("avoid", "Drive around, avoid things"), ("forage", "Collect food"),
-                     ("kilobot", "Climb towards the light"), ("blank", "An empty program for wheels"),
-                     ("motors", "An empty program for a Kilobot"), ("fly", "An empty program for a flying robot")]),
+                 suited(choice("behaviour", "Start from", "blank", [
+                     ("blank", "Your own program, step by step"), ("motors", "Your own program, step by step"),
+                     ("fly", "Your own program, step by step"),
+                     ("follow", "A finished example: drive towards something"), ("avoid", "A finished example: avoid things"),
+                     ("forage", "A finished example: collect food"), ("kilobot", "A finished example: climb towards the light")],
+                     help="With your own program, the Studio tries it in a few situations and helps you with the next one."),
                         follow=["wheels", "light|nest|food|robots"], avoid=["wheels"], forage=["wheels", "food", "nest", "carrying", "pick"],
                         kilobot=["motors", "KilobotLightSensor"], blank=["wheels"], motors=["motors"], fly=["fly"]),
                  only(suited(choice("sensor", "Towards", "light", SENSED), **{k: [k] for k, _ in SENSED}), behaviour=("follow",)),
                  only(suited(choice("obstacles", "Seen with", "new", OBSTACLES), infrared=["infrared"], walls=["walls"],
                              new=["!infrared", "!walls"], robots=["robots"]), behaviour=("avoid",)),
                  name("name", "Name of the program", "robot"), name("made", "Name of the new swarm", "programmed", MADE)]),
-    dict(id="watch", name="Watch a trial", group="Run", write=_watch, makes={},
+    dict(id="watch", name="Watch", group="Run", write=_watch, makes={},
          about="Simulate one trial and play it. Click a robot to see what it senses.",
          fields=[variable("what", "What to watch", "any", "experiment", WHAT + " Robots that nobody has trained are driven by a random network."),
                  number("seed", "Layout", 1, 1, 9999, help="Another number puts the robots and everything else in other places.")] + CHANGES),
@@ -415,16 +414,16 @@ TOOLS: List[Dict[str, Any]] = [
          about="Score a controller on layouts it has never seen. They are the same for every controller.",
          fields=[variable("what", "What to test", "any", "result", WHAT), number("layouts", "Layouts", 50, 10, 500, 10),
                  name("name", "Name of the scores", "scores")] + CHANGES),
-    dict(id="curves", name="Compare learning", group="Analyse", write=_curves, makes={},
+    dict(id="curves", rare=True, name="Compare learning", group="Analyse", write=_curves, makes={},
          about="Two learning curves in one chart.",
          fields=[variable("first", "First result", "result", "result"), variable("second", "Second result", "result", "result2")]),
-    dict(id="chart", name="Chart", group="Analyse", write=_chart, makes={}, about="Matplotlib code to start your own chart from.",
+    dict(id="chart", rare=True, name="Chart", group="Analyse", write=_chart, makes={}, about="Matplotlib code to start your own chart from.",
          fields=[variable("what", "Result", "result", "result"),
                  choice("kind", "Show", "paths", [("paths", "Where the robots went"), ("scores", "Scores on 200 layouts"),
                                                  ("time", "Something during the trial")]),
                  only(suited(choice("measure", "Measure", "spread", [(k, x[0]) for k, x in MEASURES.items()]), light=["a light"],
                              food=["deliveries"]), kind=("time",))]),
-    dict(id="sweep", name="Try several values", group="Analyse", write=_sweep, makes=dict(name="scores"),
+    dict(id="sweep", rare=True, name="Try several values", group="Analyse", write=_sweep, makes=dict(name="scores"),
          about="Train once for each value of a setting and chart the scores.",
          fields=[variable("what", "Experiment", "experiment", "experiment"),
                  suited(choice("setting", "Setting", "robots", [(k, x[0]) for k, x in SWEEPS.items()]),
