@@ -83,7 +83,9 @@ class World:
 
         # free-form per-world statistics written by environments (arrays of shape (E,))
         self.stats: Dict[str, np.ndarray] = {}
-        self._setup_rngs: Optional[List[np.random.Generator]] = None
+        # the different seeds, and which of them each world has
+        self._unique_seeds, self._seed_of = np.unique(self.seeds, return_inverse=True)
+        self._seed_rngs: Optional[List[np.random.Generator]] = None
 
     # ------------------------------------------------------------------ allocation helpers
     def allocate_robots(self, n: int, radius: float) -> None:
@@ -153,17 +155,13 @@ class World:
 
     def setup_rngs(self) -> List[np.random.Generator]:
         """Per-world generators seeded from the world seed (identical seeds -> identical setup)."""
-        if self._setup_rngs is None:
-            cache: Dict[int, np.random.Generator] = {}
-            out = []
-            for s in self.seeds.tolist():
-                g = cache.get(s)
-                if g is None:
-                    g = np.random.default_rng(s & 0xFFFFFFFFFFFFFFFF)
-                    cache[s] = g
-                out.append(g)
-            self._setup_rngs = out
-        return self._setup_rngs
+        rngs = self._unique_rngs()
+        return [rngs[k] for k in self._seed_of.tolist()]
+
+    def _unique_rngs(self) -> List[np.random.Generator]:
+        if self._seed_rngs is None:
+            self._seed_rngs = [np.random.default_rng(s & 0xFFFFFFFFFFFFFFFF) for s in self._unique_seeds.tolist()]
+        return self._seed_rngs
 
     def per_world_uniform(self, size=()) -> np.ndarray:
         """Draw uniform numbers from each world's own setup generator -> (E, *size).
@@ -171,14 +169,7 @@ class World:
         Worlds sharing a seed get identical draws, which keeps evaluation conditions equal
         across individuals (common random numbers, as JBotEvolver did per generation).
         """
-        rngs = self.setup_rngs()
-        cache: Dict[int, np.ndarray] = {}
-        out = []
-        for s, g in zip(self.seeds.tolist(), rngs):
-            if s not in cache:
-                cache[s] = np.asarray(g.random(size))
-            out.append(cache[s])
-        return np.stack(out)
+        return np.stack([np.asarray(g.random(size)) for g in self._unique_rngs()])[self._seed_of]
 
     def sync_carried_prey(self) -> None:
         """Carried prey follow their carrier (Java ``Prey.getPosition`` returns the holder's)."""

@@ -149,6 +149,12 @@ def handle_collisions_3d(world: World, robot) -> None:
 
 
 # ----------------------------------------------------------------------------- environments
+def _clear_of(points: np.ndarray, spheres: np.ndarray, gap) -> np.ndarray:
+    """(M,): whether points (M, 3 or more) are further than ``gap`` from all their spheres (M, K, 4)."""
+    d = np.linalg.norm(points[:, None, :3] - spheres[..., :3], axis=-1)
+    return np.all(d > spheres[..., 3] + np.reshape(gap, (-1, 1)), axis=-1)
+
+
 class Environment3D(Environment):
     """Base of the 3D environments: ceiling, cylindrical boundary and random spherical
     obstacles (``numberofobstacles``, ``obstacleradius``, ``obstaclemaxradius``)."""
@@ -162,32 +168,32 @@ class Environment3D(Environment):
         self.obstacle_max_radius = max(args.float("obstaclemaxradius", self.obstacle_radius), self.obstacle_radius)
 
     def place_obstacles(self, sample_xy, zmin: float, zmax: float, keep_out) -> None:
-        """Rejection-sample obstacles. ``sample_xy(u)`` maps (E, 2) uniforms to (E, 2)
+        """Rejection-sample obstacles. ``sample_xy(u)`` maps (M, 2) uniforms to (M, 2)
         positions; ``keep_out`` is a list of (x, y, z, radius) spheres to stay clear of."""
         w = self.world
         if self.n_obstacles <= 0:
             return
         tries = 30
         u = w.per_world_uniform((self.n_obstacles, tries, 4))  # same obstacles for the same seed
-        out = np.zeros((w.E, self.n_obstacles, 4))
-        for e in range(w.E):
-            placed = []
-            for k in range(self.n_obstacles):
-                cand = None
-                for t in range(tries):
-                    x, y = sample_xy(u[e, k, t, :2][None])[0]
-                    rad = self.obstacle_radius + u[e, k, t, 3] * (self.obstacle_max_radius - self.obstacle_radius)
-                    z = zmin + rad + u[e, k, t, 2] * max(zmax - zmin - 2 * rad, 0.0)
-                    c = np.array([x, y, z, rad])
-                    ok = all(np.linalg.norm(c[:3] - np.asarray(s[:3])) > rad + s[3] for s in keep_out + placed)
-                    if ok:
-                        cand = c
-                        break
-                if cand is None:
-                    cand = np.array([FAR_AWAY, FAR_AWAY, 0.0, 0.0])
-                placed.append(cand)
-                out[e, k] = cand
-        w.add_obstacles(out)
+        rad = self.obstacle_radius + u[..., 3] * (self.obstacle_max_radius - self.obstacle_radius)
+        z = zmin + rad + u[..., 2] * np.maximum(zmax - zmin - 2 * rad, 0.0)
+        cand = np.concatenate([sample_xy(u[..., :2].reshape(-1, 2)).reshape(u.shape[:3] + (2,)),
+                               z[..., None], rad[..., None]], -1)                       # (E, obstacles, tries, 4)
+        # the spheres that each obstacle has to stay clear of: those of keep_out, then the ones before it
+        first = len(keep_out)
+        spheres = np.empty((w.E, first + self.n_obstacles, 4))
+        spheres[:, :first] = np.asarray(keep_out, dtype=float).reshape(-1, 4)
+        for k in range(self.n_obstacles):
+            spheres[:, first + k] = (FAR_AWAY, FAR_AWAY, 0.0, 0.0)                      # where no try fits
+            todo = np.arange(w.E)
+            for t in range(tries):
+                c = cand[todo, k, t]
+                ok = _clear_of(c, spheres[todo, :first + k], c[:, 3])
+                spheres[todo[ok], first + k] = c[ok]
+                todo = todo[~ok]
+                if not len(todo):
+                    break
+        w.add_obstacles(spheres[:, first:])
 
     def place_robots(self, center, spread: float, zmin: float, zmax: float) -> None:
         """Robots start at random positions within ``spread`` of ``center`` (x, y) and
@@ -237,27 +243,20 @@ class AerialForageEnvironment(Environment3D):
         self.place_obstacles(self._ring, 0.0, w.ceiling, [nest])
         w.allocate_prey(self.n_prey, self.PREY_RADIUS)
         u = w.per_world_uniform((self.n_prey, 40, 3))
-        for e in range(w.E):
-            for p in range(self.n_prey):
-                for t in range(u.shape[2]):
-                    xy = self._ring(u[e, p, t, :2])
-                    z = self.zmin + u[e, p, t, 2] * (self.zmax - self.zmin)
-                    if self._clear(e, xy, z):
-                        break
-                w.prey_pos[e, p] = xy
-                w.prey_z[e, p] = z
+        # each prey takes the first of its places that is clear of the obstacles, or else the last one
+        e, p = (i.ravel() for i in np.indices((w.E, self.n_prey)))
+        for t in range(u.shape[2]):
+            xy = self._ring(u[e, p, t, :2])
+            z = self.zmin + u[e, p, t, 2] * (self.zmax - self.zmin)
+            w.prey_pos[e, p], w.prey_z[e, p] = xy, z
+            bad = ~_clear_of(np.column_stack([xy, z]), w.obstacles[e], 0.1)
+            e, p = e[bad], p[bad]
+            if not len(e):
+                break
         w.prey_active[:] = True
         self.foraged = self.counter("foraged")
         self.place_robots((0.0, 0.0), self.start_spread, self.nest_height - self.nest_limit * 0.5,
                           self.nest_height + self.nest_limit * 0.5)
-
-    def _clear(self, e, xy, z) -> bool:
-        w = self.world
-        if w.obstacles.shape[1] == 0:
-            return True
-        o = w.obstacles[e]
-        d = np.sqrt((o[:, 0] - xy[0]) ** 2 + (o[:, 1] - xy[1]) ** 2 + (o[:, 2] - z) ** 2)
-        return bool(np.all(d > o[:, 3] + 0.1))
 
     def update(self) -> None:
         w = self.world

@@ -41,7 +41,8 @@ class FlockingEvaluationFunction(_PerRobotEvaluationFunction):
         if len(self.trail) > self.window + 1:
             self.trail.pop(0)
         v = self.velocity()
-        agree = np.clip(np.einsum("enk,emk->enm", v, v), 0, 1)
+        x, y = v[..., 0], v[..., 1]
+        agree = np.clip(x[:, :, None] * x[:, None, :] + y[:, :, None] * y[:, None, :], 0, 1)
         others = np.maximum(w.robot_active.sum(-1) - 1, 1)[:, None]
         s = np.where(pairwise(w) < self.distance, agree, 0.0).sum(-1) / others
         self.robot_fitness += np.where(w.robot_active, s - self.penalty * w.collided, 0.0) / w.steps

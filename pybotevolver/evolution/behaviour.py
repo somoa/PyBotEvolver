@@ -9,7 +9,7 @@ import numpy as np
 
 from ..config import Args, Config
 from ..registry import register, lookup
-from ..sim.geometry import wrap_pi
+from ..sim.geometry import pairwise_distances, wrap_pi
 
 
 class Behaviour:
@@ -148,7 +148,7 @@ def _spread(b, w):
 
 @feature("neighbour")
 def _neighbour(b, w):
-    d = np.linalg.norm(w.robot_pos[:, :, None] - w.robot_pos[:, None, :], axis=-1)
+    d = pairwise_distances(w.robot_pos, w.robot_pos)
     other = w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
     near = np.where(other, d, np.inf).min(-1)
     return b.robot_mean(np.minimum(near / b.reach, 1))

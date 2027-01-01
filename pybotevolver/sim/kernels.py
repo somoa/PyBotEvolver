@@ -50,14 +50,25 @@ _dist = _jit(_dist_py) or _dist_py
 
 
 # ------------------------------------------------------------------------------ sensors
+#: how close to the edge of a cone the quick test gives way to the exact one
+EDGE = 1e-9
+
+
 def _light_max_py(rpos, rori, active, angles, rng_, cutoff, half_open, tpos, tvalid, out, java_math):
+    """A target is inside a cone when the angle between them is below half the opening. Comparing cosines
+    answers that without an arctangent and a modulo; only targets within ``EDGE`` of the edge of a cone
+    need the angles themselves, so the readings are exactly those of the angle test."""
     E, N = rori.shape
     T = tpos.shape[1]
     S = angles.shape[0]
+    cos_a, sin_a = np.cos(angles), np.sin(angles)
+    ax, ay = np.empty(S), np.empty(S)            # the direction of every cone
     for e in range(E):
         r = rng_[e]
         co = cutoff[e]
         ho = half_open[e]
+        quick = 0.0 < ho < math.pi
+        edge = math.cos(ho)
         for n in range(N):
             for s in range(S):
                 out[e, n, s] = 0.0
@@ -66,6 +77,7 @@ def _light_max_py(rpos, rori, active, angles, rng_, cutoff, half_open, tpos, tva
             px = rpos[e, n, 0]
             py = rpos[e, n, 1]
             o = rori[e, n]
+            aimed = False
             for t in range(T):
                 if not tvalid[e, n, t]:
                     continue
@@ -74,11 +86,27 @@ def _light_max_py(rpos, rori, active, angles, rng_, cutoff, half_open, tpos, tva
                 dist = _dist(dx, dy, java_math)
                 if dist >= co:
                     continue
-                ang = math.atan2(dy, dx)
+                if not aimed:
+                    c, s_ = math.cos(o), math.sin(o)
+                    for s in range(S):
+                        ax[s] = c * cos_a[s] - s_ * sin_a[s]
+                        ay[s] = s_ * cos_a[s] + c * sin_a[s]
+                    aimed = True
                 val = (r - dist) / r
+                length = math.sqrt(dx * dx + dy * dy) if java_math else dist
+                near = EDGE * length
                 for s in range(S):
-                    diff = (o + angles[s] - ang + math.pi) % TWO_PI - math.pi
-                    if diff < ho and diff > -ho and val > out[e, n, s]:
+                    if val <= out[e, n, s]:
+                        continue
+                    if quick:
+                        side = ax[s] * dx + ay[s] * dy - edge * length
+                        if side < -near:
+                            continue
+                        if side > near:
+                            out[e, n, s] = val
+                            continue
+                    diff = (o + angles[s] - math.atan2(dy, dx) + math.pi) % TWO_PI - math.pi
+                    if diff < ho and diff > -ho:
                         out[e, n, s] = val
 
 
@@ -419,31 +447,71 @@ def _wall_resolve_py(pos, radius, walls, wall_active, exists, collided):
 wall_resolve_nb = _jit(_wall_resolve_py)  # None without Numba (collisions.py has the NumPy version)
 
 
-def _wall_rays_py(pos, ori, angles, radius, rng_, opening, rays, cutoff_angle, p1, p2, normals, wall_active, out):
-    """WallRaySensor: mean over the rays of every cone of (range - d) / range."""
+def _box_gap_py(x, y, cx, cy, w, h):
+    """Distance from a point to an axis-aligned box: 0 inside it."""
+    gx, gy = max(abs(x - cx) - w / 2, 0.0), max(abs(y - cy) - h / 2, 0.0)
+    return math.sqrt(gx * gx + gy * gy)
+
+
+_box_gap = _jit(_box_gap_py) or _box_gap_py
+
+
+def _wall_rays_py(pos, ori, angles, radius, rng_, opening, rays, cutoff_angle, walls, wall_active, out):
+    """WallRaySensor: mean over the rays of every cone of (range - d) / range. Walls further than the
+    range cannot change a reading, so only the others are tested ray by ray."""
     E, N = ori.shape
-    W = p1.shape[1]
+    W = walls.shape[1]
+    # the edges of each wall, in the order of geometry.wall_edges: start, end and outward normal
+    p1, p2, normals = np.empty((W, 4, 2)), np.empty((W, 4, 2)), np.empty((W, 4, 2))
+    close = np.empty(W, dtype=np.int64)
     for e in range(E):
         r, reach = rng_[e], rng_[e] * 5
+        for k in range(W):
+            x0, y1 = walls[e, k, 0] - walls[e, k, 2] / 2, walls[e, k, 1] + walls[e, k, 3] / 2
+            x1, y0 = x0 + walls[e, k, 2], y1 - walls[e, k, 3]
+            p1[k, 0, 0], p1[k, 0, 1], p2[k, 0, 0], p2[k, 0, 1] = x0, y0, x0, y1     # left
+            p1[k, 1, 0], p1[k, 1, 1], p2[k, 1, 0], p2[k, 1, 1] = x1, y1, x1, y0     # right
+            p1[k, 2, 0], p1[k, 2, 1], p2[k, 2, 0], p2[k, 2, 1] = x1, y0, x0, y0     # bottom
+            p1[k, 3, 0], p1[k, 3, 1], p2[k, 3, 0], p2[k, 3, 1] = x0, y1, x1, y1     # top
+            for g in range(4):
+                normals[k, g, 0] = -(p2[k, g, 1] - p1[k, g, 1])
+                normals[k, g, 1] = p2[k, g, 0] - p1[k, g, 0]
         for n in range(N):
+            m = 0
+            for k in range(W):
+                if wall_active[e, k] and _box_gap(pos[e, n, 0], pos[e, n, 1], walls[e, k, 0], walls[e, k, 1],
+                                                  walls[e, k, 2], walls[e, k, 3]) <= r + radius + EDGE:
+                    close[m] = k
+                    m += 1
+            if m == 0:
+                out[e, n, :] = 0.0
+                continue
             for s in range(angles.shape[0]):
                 o = ori[e, n] + angles[s]
                 sx, sy = pos[e, n, 0] + radius * math.cos(o), pos[e, n, 1] + radius * math.sin(o)
                 total = 0.0
+                seen = False
+                for i in range(m):
+                    k = close[i]
+                    if _box_gap(sx, sy, walls[e, k, 0], walls[e, k, 1], walls[e, k, 2], walls[e, k, 3]) <= r + EDGE:
+                        seen = True
+                        break
+                if not seen:
+                    out[e, n, s] = 0.0
+                    continue
                 for q in range(rays):
                     a = o - opening[e] / 2 + opening[e] / (rays - 1) * q
                     dx, dy = math.cos(a) * reach, math.sin(a) * reach
                     best = math.inf
-                    for k in range(W):
-                        if not wall_active[e, k]:
-                            continue
+                    for i in range(m):
+                        k = close[i]
                         for g in range(4):
-                            nx, ny = normals[e, k, g, 0], normals[e, k, g, 1]
+                            nx, ny = normals[k, g, 0], normals[k, g, 1]
                             dot = nx * dx + ny * dy
                             if dot >= 0:
                                 continue
-                            x3, y3 = p1[e, k, g, 0], p1[e, k, g, 1]
-                            ex, ey = p2[e, k, g, 0] - x3, p2[e, k, g, 1] - y3
+                            x3, y3 = p1[k, g, 0], p1[k, g, 1]
+                            ex, ey = p2[k, g, 0] - x3, p2[k, g, 1] - y3
                             d = ey * dx - ex * dy
                             if d == 0:
                                 continue
@@ -527,18 +595,17 @@ def _sigmoid_py(v, java_math, bi, bf):
 _sigmoid = _maybe_jit(_sigmoid_py)
 
 
-def _ctrnn_step_py(x, w_ih, w_hh, b_h, tau, w_ho, b_o, h, out, time_step, accumulate_outputs, java_math):
+def _ctrnn_step_py(x, w_ih, w_hh, b_h, tau, w_ho, b_o, h, z_all, out, time_step, accumulate_outputs, java_math):
+    """``z_all`` holds sigmoid(h + b_h). The end of a step computes it, and the next one starts from it."""
     E, N, A = x.shape
     B = h.shape[2]
     C = out.shape[2]
-    z = np.empty(B)
     delta = np.empty(B)
     bi = np.zeros(1, dtype=np.int64)
     bf = bi.view(np.float64)
     for e in range(E):
         for n in range(N):
-            for i in range(B):
-                z[i] = _sigmoid(h[e, n, i] + b_h[e, i], java_math, bi, bf)
+            z = z_all[e, n]
             for i in range(B):
                 acc = -h[e, n, i]
                 for j in range(A):
@@ -557,6 +624,20 @@ def _ctrnn_step_py(x, w_ih, w_hh, b_h, tau, w_ho, b_o, h, out, time_step, accumu
 
 
 ctrnn_step = _maybe_jit(_ctrnn_step_py)
+
+
+def _ctrnn_start_py(h, b_h, z_all, java_math):
+    E, N, B = h.shape
+    bi = np.zeros(1, dtype=np.int64)
+    bf = bi.view(np.float64)
+    for e in range(E):
+        for n in range(N):
+            for i in range(B):
+                z_all[e, n, i] = _sigmoid(h[e, n, i] + b_h[e, i], java_math, bi, bf)
+
+
+ctrnn_start = _maybe_jit(_ctrnn_start_py)
+"""Fill ``z_all`` for :data:`ctrnn_step` after ``h`` has been set."""
 
 
 def _mlp_step_py(x, w_ih, b_h, w_ho, b_o, out, java_math):

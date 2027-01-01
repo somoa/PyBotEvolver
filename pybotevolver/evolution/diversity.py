@@ -166,7 +166,7 @@ class NoveltySearchPopulation(Population):
         d = np.linalg.norm(b[:, None] - others[None], axis=-1)
         d[np.arange(len(b)), np.arange(len(b))] = np.inf          # not its own neighbour
         k = min(self.neighbours, len(others) - 1)
-        self.novelty = np.sort(d, axis=1)[:, :k].mean(1)
+        self.novelty = np.sort(np.partition(d, k - 1, axis=1)[:, :k], axis=1).mean(1)
         # archiving at random keeps the archive spread like the search itself (Gomes et al., 2015)
         rng = np.random.default_rng([self.generation_seed & 0xFFFFFFFF, 1])
         self.archive = np.concatenate([self.archive, b[rng.random(len(b)) < self.archive_rate]])[-self.archive_size:]

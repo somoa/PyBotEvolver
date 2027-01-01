@@ -11,7 +11,7 @@ import numpy as np
 
 from ..config import Args
 from ..registry import register
-from ..sim.kernels import ctrnn_step, mlp_step, HAVE_NUMBA
+from ..sim.kernels import ctrnn_start, ctrnn_step, mlp_step, HAVE_NUMBA
 
 
 def sigmoid(x: np.ndarray) -> np.ndarray:
@@ -83,11 +83,15 @@ class CTRNNMultilayer(NeuralNetwork):
         E = self.w_ih.shape[0]
         self.h = np.zeros((E, self.n_robots, self.H))
         self.out = np.zeros((E, self.n_robots, self.n_outputs))
+        self._z = None                          # sigmoid(h + b_h), which the compiled step keeps
 
     def propagate(self, x):
         if HAVE_NUMBA or self.java_math:
+            if self._z is None:
+                self._z = np.empty_like(self.h)
+                ctrnn_start(self.h, self.b_h, self._z, self.java_math)
             ctrnn_step(np.ascontiguousarray(x), self.w_ih, self.w_hh, self.b_h, self.tau, self.w_ho, self.b_o,
-                       self.h, self.out, self.TIME_STEP, not self.reset_outputs, self.java_math)
+                       self.h, self._z, self.out, self.TIME_STEP, not self.reset_outputs, self.java_math)
             return self.out
         h = self.h
         z = sigmoid(h + self.b_h[:, None, :])

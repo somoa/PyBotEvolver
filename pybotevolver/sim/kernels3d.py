@@ -10,7 +10,7 @@ import math
 
 import numpy as np
 
-from .kernels import _maybe_jit
+from .kernels import EDGE, _maybe_jit
 
 TWO_PI = 2.0 * math.pi
 
@@ -20,7 +20,8 @@ def _cone3d_max_py(rpos, rz, rori, active, az, el, rng_, cutoff, half_open, tpos
     """Every sensor cone (azimuth az[s] from the heading, elevation el[s]) reports
     (range - d) / range of its closest target, d being the distance to the target's
     surface. A target is inside a cone when the angle between the cone axis and the
-    target centre is below half the opening (widened by the target's angular radius)."""
+    target centre is below half the opening (widened by the target's angular radius). As in 2D,
+    cosines settle it except within ``EDGE`` of the edge of a cone."""
     E, N = rori.shape
     T = tpos.shape[1]
     S = az.shape[0]
@@ -29,6 +30,7 @@ def _cone3d_max_py(rpos, rz, rori, active, az, el, rng_, cutoff, half_open, tpos
         r = rng_[e]
         co = cutoff[e]
         ho = half_open[e]
+        cos_ho, sin_ho = math.cos(ho), math.sin(ho)
         for n in range(N):
             for s in range(S):
                 out[e, n, s] = 0.0
@@ -38,11 +40,7 @@ def _cone3d_max_py(rpos, rz, rori, active, az, el, rng_, cutoff, half_open, tpos
             py = rpos[e, n, 1]
             pz = rz[e, n]
             o = rori[e, n]
-            for s in range(S):
-                ce = math.cos(el[s])
-                dirs[s, 0] = ce * math.cos(o + az[s])
-                dirs[s, 1] = ce * math.sin(o + az[s])
-                dirs[s, 2] = math.sin(el[s])
+            aimed = False
             for t in range(T):
                 if not tvalid[e, n, t]:
                     continue
@@ -56,25 +54,37 @@ def _cone3d_max_py(rpos, rz, rori, active, az, el, rng_, cutoff, half_open, tpos
                     surf = 0.0
                 if surf >= co:
                     continue
+                if not aimed:
+                    for s in range(S):
+                        ce = math.cos(el[s])
+                        dirs[s, 0] = ce * math.cos(o + az[s])
+                        dirs[s, 1] = ce * math.sin(o + az[s])
+                        dirs[s, 2] = math.sin(el[s])
+                    aimed = True
                 val = (r - surf) / r
-                if dist <= 1e-12 or rad >= dist:
-                    widen = math.pi
-                elif rad > 0.0:
-                    widen = math.asin(rad / dist)
-                else:
-                    widen = 0.0
+                everywhere = dist <= 1e-12 or rad >= dist
+                sin_w = rad / dist if rad > 0.0 and not everywhere else 0.0      # of the angular radius
+                cos_w = math.sqrt(1.0 - sin_w * sin_w)
+                quick = ho > 0.0 and sin_ho * cos_w + cos_ho * sin_w > EDGE and ho < math.pi  # below half a turn
+                edge = cos_ho * cos_w - sin_ho * sin_w
                 for s in range(S):
                     if val <= out[e, n, s]:
                         continue
-                    if widen >= math.pi:
+                    if everywhere:
                         out[e, n, s] = val
                         continue
                     c = (dirs[s, 0] * dx + dirs[s, 1] * dy + dirs[s, 2] * dz) / dist
+                    if quick:
+                        if c < edge - EDGE:
+                            continue
+                        if c > edge + EDGE:
+                            out[e, n, s] = val
+                            continue
                     if c > 1.0:
                         c = 1.0
                     elif c < -1.0:
                         c = -1.0
-                    if math.acos(c) < ho + widen:
+                    if math.acos(c) < ho + math.asin(sin_w):
                         out[e, n, s] = val
 
 

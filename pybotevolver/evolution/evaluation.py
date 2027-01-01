@@ -5,7 +5,7 @@ import numpy as np
 
 from ..config import Args
 from ..registry import register, lookup
-from ..sim.geometry import norm
+from ..sim.geometry import norm, pairwise_distances
 
 
 class EvaluationFunction:
@@ -95,12 +95,12 @@ class PreyAggregationEvaluationFunction(EvaluationFunction):
     def update(self, simulator):
         w = simulator.world
         ok = w.robot_active & ~w.collided  # robots in a collision do not count
-        rr = norm(w.robot_pos[:, :, None] - w.robot_pos[:, None, :], w.java_math)
+        rr = pairwise_distances(w.robot_pos, w.robot_pos, w.java_math)
         pair = np.triu(np.ones((w.N, w.N), dtype=bool), 1)[None] & ok[:, :, None] & w.robot_active[:, None, :]
         f = np.where(pair & (rr < self.robot_distance), (self.robot_distance - rr) * self.robot_percentage, 0.0)
         total = f.sum((1, 2))
         if w.P > 0:
-            rp = norm(w.robot_pos[:, :, None] - w.prey_pos[:, None, :], w.java_math)
+            rp = pairwise_distances(w.robot_pos, w.prey_pos, w.java_math)
             m = ok[:, :, None] & w.prey_active[:, None, :] & (rp < self.prey_distance)
             total += np.where(m, (self.prey_distance - rp) * self.prey_percentage, 0.0).sum((1, 2))
         self.fitness += total / w.steps
@@ -194,7 +194,7 @@ class AggregationEvaluationFunction(_PerRobotEvaluationFunction):
     def update(self, simulator):
         w = simulator.world
         touching = 2 * w.robot_radius
-        d = norm(w.robot_pos[:, :, None] - w.robot_pos[:, None, :], w.java_math)
+        d = pairwise_distances(w.robot_pos, w.robot_pos, w.java_math)
         other = w.robot_active[:, None, :] & w.robot_active[:, :, None] & ~np.eye(w.N, dtype=bool)[None]
         close = np.clip(1 - (d - touching) / (self.distance - touching), 0, 1)
         self.robot_fitness += np.where(other, close, 0.0).sum(-1) / np.maximum(other.sum(-1), 1) / w.steps

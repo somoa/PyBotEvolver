@@ -234,8 +234,9 @@ class NEATPopulation(Population):
     def _mutate(self, g: NeatGenome, rng) -> None:
         genes = list(g.links.values())
         change = (rng.random(len(genes)) < self.mutation_rate) * rng.standard_normal(len(genes)) * self.sigma
-        for gene, d in zip(genes, change):
-            gene[0] = float(np.clip(gene[0] + d, GENE_MIN, GENE_MAX))
+        weights = np.clip(np.array([gene[0] for gene in genes]) + change, GENE_MIN, GENE_MAX)
+        for gene, w in zip(genes, weights.tolist()):
+            gene[0] = w
         p = g.plain
         g.plain = np.clip(p + (rng.random(len(p)) < self.mutation_rate) * rng.standard_normal(len(p)) * self.sigma, GENE_MIN, GENE_MAX)
         if rng.random() < self.enable:

@@ -9,13 +9,13 @@ import numpy as np
 
 from ..registry import register
 from .environments import Environment
-from .geometry import norm, wrap_pi
+from .geometry import pairwise_distances, wrap_pi
 from .sensors import RobotSensor, Sensor
 
 
 def pairwise(w):
     """Distances between the robots (E, N, N), infinite to itself and to robots that do not exist."""
-    d = norm(w.robot_pos[:, :, None] - w.robot_pos[:, None, :], w.java_math)
+    d = pairwise_distances(w.robot_pos, w.robot_pos, w.java_math)
     real = w.robot_active[:, :, None] & w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
     return np.where(real, d, np.inf)
 
@@ -214,7 +214,7 @@ class PredatorPreyEnvironment(Environment):
 
     def update(self) -> None:
         w, k = self.world, self.n_predators
-        d = norm(w.robot_pos[:, :k, None] - w.robot_pos[:, None, k:], w.java_math)      # (E, predators, prey)
+        d = pairwise_distances(w.robot_pos[:, :k], w.robot_pos[:, k:], w.java_math)      # (E, predators, prey)
         hunting = w.robot_active[:, :k] & w.robot_working[:, :k]
         real = hunting[:, :, None] & w.robot_active[:, None, k:]
         holds = real & (d < 2 * w.robot_radius + self.catch_distance)

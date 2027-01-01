@@ -9,7 +9,7 @@ import numpy as np
 
 from ..config import Args
 from ..registry import register
-from .geometry import wrap_pi, wall_edges, segment_intersection, norm
+from .geometry import wrap_pi, wall_edges, segment_intersection, pairwise_distances
 from .kernels import light_max, wall_rays_nb
 from .world import World
 
@@ -258,7 +258,7 @@ class WallRaySensor(ConeTypeSensor):
         if wall_rays_nb is not None:
             self.readings = np.zeros((E, N, S))
             wall_rays_nb(w.robot_pos, w.robot_ori, self.angles, float(w.robot_radius), self.range, self.opening, R,
-                         float(self.cutoff_angle), *wall_edges(w.walls), w.wall_active, self.readings)
+                         float(self.cutoff_angle), w.walls, w.wall_active, self.readings)
             return
         ori = self._sensor_orientations()  # (E,N,S)
         r = w.robot_radius
@@ -309,7 +309,7 @@ class InNestSensor(Sensor):
         if w.nest_pos.shape[1] == 0:
             self.readings = np.zeros((w.E, w.N, 1))
             return
-        d = norm(w.robot_pos[:, :, None, :] - w.nest_pos[:, None, :, :], w.java_math)
+        d = pairwise_distances(w.robot_pos, w.nest_pos, w.java_math)
         if w.dims == 3:
             d = np.sqrt(d ** 2 + (w.robot_z[:, :, None] - w.nest_z[:, None, :]) ** 2)
         self.readings = (d < w.nest_radius[:, None, :]).any(-1).astype(float)[..., None]
@@ -347,7 +347,7 @@ class NearRobotSensor(Sensor):
 
     def update(self) -> None:
         w = self.world
-        d = norm(w.robot_pos[:, :, None, :] - w.robot_pos[:, None, :, :], w.java_math)
+        d = pairwise_distances(w.robot_pos, w.robot_pos, w.java_math)
         if w.dims == 3:
             d = np.sqrt(d ** 2 + (w.robot_z[:, :, None] - w.robot_z[:, None, :]) ** 2)
         near = (d < self.range) & w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
