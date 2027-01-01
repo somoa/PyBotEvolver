@@ -64,13 +64,22 @@ example `--set "--population +generations=200"`. To resume a run, evolve its
 From Python:
 
 ```python
-from pybotevolver import load_config, evolve, best_genome, post_evaluate
+import pybotevolver as pb
 
-cfg = load_config("examples/go_to_nest.yaml")
-evolve(cfg)
-g = best_genome(cfg)
-print(post_evaluate(cfg, g, samples=50).mean())
+result = pb.train("examples/go_to_nest.yaml", generations=20)   # an experiment file...
+print(result.evaluate(episodes=50).mean())
+
+experiment = pb.Experiment(                                       # ...or one written in Python
+    robot=pb.Thymio2(num_robots=4, sensors=[pb.ThymioProximity(), pb.RobotSensor(range=1, num_sensors=4)]),
+    environment=pb.Scattered(width=2, height=2, arena=True, steps=300),
+    evaluation=pb.Aggregation(distance=1),
+)
+result = pb.train(experiment, generations=20, size=40)
+result.save("runs/aggregation")
 ```
+
+See [`docs/python-api.md`](docs/python-api.md). Code for version 0.1 needs small changes, listed in
+[`docs/migration.md`](docs/migration.md). Experiment files and results of version 0.1 still open.
 
 ## Experiment files
 
@@ -118,7 +127,7 @@ ceiling or another robot counts as a collision.
 | `AerialForageEnvironment` | Collect prey floating in the air and release them inside a nest sphere (`ForagingEvaluationFunction`) | `examples/aerial_forage.conf` |
 | `Navigation3DEnvironment` | Cross a field of floating obstacles to a target sphere at a random height (`Navigation3DEvaluationFunction`) | `examples/navigation3d.conf` |
 
-Both share `ceiling`, `numberofobstacles`, `obstacleradius` and `obstaclemaxradius`.
+Both share `ceiling`, `num_obstacles`, `obstacle_radius` and `obstacle_max_radius`.
 `pybotevolver view` draws 3D runs in a rotating 3D view.
 
 In a check run on the 8-core laptop, the aerial foraging swarm went from 0.8 prey in
@@ -143,9 +152,11 @@ pybotevolver train-rl examples/heterogeneous_rl.conf   # two groups learning at 
 |---|---|
 | `pybotevolver.rl.RobotVecEnv` | Stable-Baselines3 vectorized environment: every robot of every world is one environment |
 | `pybotevolver.rl.RobotEnv` | `gymnasium.Env` with one world |
+| `pybotevolver.rl.RobotVectorEnv` | Gymnasium `VectorEnv`: many worlds simulated together |
+| `gymnasium.make("pybotevolver/Phototaxis-v0")` | A ready-made task (also `Aggregation-v0` and `Foraging-v0`), after `import pybotevolver.rl` |
 | `pybotevolver.rl.RobotParallelEnv` | PettingZoo `ParallelEnv`, one agent per robot |
 | `pybotevolver.rl.MultiGroupPPO` | Trains several groups of robots at the same time |
-| `pybotevolver.rl.train_rl` | Trains from the `--rl` section of an experiment (also `pybotevolver train-rl`) |
+| `pybotevolver.train` | Trains from the `--rl` section of an experiment (also `pybotevolver train-rl`) |
 
 ## Robot failures
 
@@ -193,23 +204,23 @@ generation, against about 2.9 s for the Java version with its parallel executor.
 ## Matching the Java results
 
 JBotSim computes distances and sigmoids with jafama's fast approximations
-(`sqrtQuick`, `expQuick`). Add `--simulator javamath=1` to reproduce them bit for bit.
+(`sqrtQuick`, `expQuick`). Add `--simulator java_math=1` to reproduce them bit for bit.
 With it, sensor readings and network outputs match a trace of the Java simulator exactly.
 Controllers evolved in Java also score the same when post-evaluated here:
 
-| Controller evolved by JBotEvolver | Java | PyBotEvolver, `javamath=1` |
+| Controller evolved by JBotEvolver | Java | PyBotEvolver, `java_math=1` |
 |---|---|---|
 | gotoNest | 712.9 | 708.2 |
 | forage | 3.24 | 3.38 |
 
-`javamath=1` costs about half the speed, so it is off by default. Evolved behaviour
+`java_math=1` costs about half the speed, so it is off by default. Evolved behaviour
 is the same either way.
 
 Remaining differences from Java:
 
 * Robot–robot collisions are resolved for all robots at once instead of one by one.
 * `cosQuick` is not emulated.
-* The CTRNN keeps Java's habit of accumulating outputs across steps; `resetoutputs=1`
+* The CTRNN keeps Java's habit of accumulating outputs across steps; `reset_outputs=1`
   turns it off.
 
 ## Tests

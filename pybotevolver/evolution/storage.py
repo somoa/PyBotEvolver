@@ -36,7 +36,7 @@ class DiskStorage:
         cfg = self.config.copy()
         pop = cfg.get("--population")
         if pop is not None:
-            for k in ("load", "showbest", "parentfolder"):
+            for k in ("load", "show_best", "parent_folder"):
                 pop.remove(k)
         self._save(cfg, os.path.join(self.output, "_arguments.conf"))
         if not resume or not os.path.exists(self.fitness_log):
@@ -56,15 +56,15 @@ class DiskStorage:
             f.write(f"{g}\n")
         rel = os.path.join(self.output, "populations", f"population{g}")
         self._write_with_population(os.path.join(self.output, "_restartevolution.conf"), f"load={rel}")
-        self._write_with_population(os.path.join(self.output, "_showbest_current.conf"), f"load={rel},showbest")
-        self._write_with_population(os.path.join(self.output, "show_best", f"showbest{g}.conf"), f"load={rel},showbest")
+        self._write_with_population(os.path.join(self.output, "_showbest_current.conf"), f"load={rel},show_best")
+        self._write_with_population(os.path.join(self.output, "show_best", f"showbest{g}.conf"), f"load={rel},show_best")
 
     def _write_with_population(self, path: str, value: str) -> None:
         cfg = self.config.copy()
         old = cfg.get("--population")
         new = old.copy() if old is not None else None
         if new is not None:
-            for k in ("load", "showbest", "parentfolder"):
+            for k in ("load", "show_best", "parent_folder"):
                 new.remove(k)
             text = new.to_string()
             cfg["--population"] = value + ("," + text if text else "")

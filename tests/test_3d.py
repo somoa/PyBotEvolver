@@ -6,21 +6,21 @@ from pybotevolver.evolution.evolution import genome_length
 from pybotevolver.sim.kernels3d import cone3d_max
 
 BASE = """
---robots classname=MultirotorRobot,numberofrobots={n},radius=0.1,
+--robots classname=MultirotorRobot,num_robots={n},radius=0.1,
   sensors=(PreyCarriedSensor_1=(classname=PreyCarriedSensor,id=1),
-           NestSensor_2=(classname=NestSensor,range=5,numbersensors=4,angle=90,elevations=(-60,0,60),id=2),
+           NestSensor_2=(classname=NestSensor,range=5,num_sensors=4,angle=90,elevations=(-60,0,60),id=2),
            AltitudeSensor_3=(classname=AltitudeSensor,range=0.5,id=3),
-           ObstacleSensor_4=(classname=ObstacleSensor,range=1,numbersensors=4,angle=90,id=4)),
+           ObstacleSensor_4=(classname=ObstacleSensor,range=1,num_sensors=4,angle=90,id=4)),
   actuators=(MultirotorActuator_1=(classname=MultirotorActuator,noise=0,id=1),
              PreyPickerActuator_2=(classname=PreyPickerActuator,id=2))
 --controllers classname=DummyController
---environment classname=AerialForageEnvironment,numberofpreys={p},numberofobstacles={o},steps=100,ceiling=3
+--environment classname=AerialForageEnvironment,num_prey={p},num_obstacles={o},steps=100,ceiling=3
 --random-seed 1
 """
 
 
 def sim_for(n=1, p=0, o=0, seeds=(0,)):
-    return make_simulator(parse_conf_string(BASE.format(n=n, p=p, o=o)), seeds=list(seeds))
+    return make_simulator(parse_conf_string(BASE.format(n=n, p=p, o=o)), seed=list(seeds))
 
 
 def put(w, n, x, y, z, ori=0.0):
@@ -152,7 +152,7 @@ def test_same_seed_same_3d_world():
 def test_examples_run(example, conf, genes):
     cfg = load_config(example(conf))
     assert genome_length(cfg) == genes
-    sim = make_simulator(cfg, seeds=[1, 2], steps=20)
+    sim = make_simulator(cfg, seed=[1, 2], steps=20)
     sim.set_genomes(np.random.default_rng(0).normal(0, 2, (2, genes)))
     sim.run()
     w = sim.world
@@ -163,19 +163,19 @@ def test_examples_run(example, conf, genes):
 def test_navigation_fitness_rewards_reaching_the_target(example):
     from pybotevolver.evolution.evaluation import create_evaluation
     cfg = load_config(example("navigation3d.conf"))
-    sim = make_simulator(cfg, seeds=[1], steps=10)
+    sim = make_simulator(cfg, seed=1, steps=10)
     sim.controller = type("Still", (), {"control_step": lambda self: None})()
     ev = create_evaluation(sim, cfg["--evaluation"])
     sim.add_callback(ev)
     w = sim.world
     t = sim.environment.target[0]
-    for n in range(w.N):  # park the robots inside the target, apart from each other
+    for n in range(w.num_robots):  # park the robots inside the target, apart from each other
         put(w, n, t[0] + 0.25 * (n - 1), t[1], t[2])
     sim.run()
-    assert ev.get_fitness()[0] > 1.5
+    assert ev.fitness()[0] > 1.5
 
 
 def test_multirotor_needs_3d():
     cfg = parse_conf_string(BASE.format(n=1, p=0, o=0).replace("AerialForageEnvironment", "EmptyEnvironment"))
     with pytest.raises(ValueError):
-        make_simulator(cfg, seeds=[0])
+        make_simulator(cfg, seed=0)

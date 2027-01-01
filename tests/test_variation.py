@@ -4,7 +4,7 @@ import pytest
 from pybotevolver import make_simulator, parse_conf_string
 
 BASE = """
---robots classname=Thymio2Robot,numberofrobots=3,
+--robots classname=Thymio2Robot,num_robots=3,
   sensors=(P=(classname=ThymioProximitySensor,id=1), G=(classname=ThymioGroundSensor,id=2)),
   actuators=(W=(classname=TwoWheelActuator,id=1,noise=0))
 --controllers classname=NeuralNetworkController,network=(classname=CTRNNMultilayer,inputs=auto,outputs=auto)
@@ -14,7 +14,7 @@ BASE = """
 
 
 def run(variation="", seeds=(1, 2, 1), steps=60, base=BASE):
-    sim = make_simulator(parse_conf_string(base + (f"--variation {variation}" if variation else "")), seeds=seeds)
+    sim = make_simulator(parse_conf_string(base + (f"--variation {variation}" if variation else "")), seed=seeds)
     sim.set_genomes(np.tile(np.random.default_rng(0).normal(0, 3, sim.genome_length), (len(seeds), 1)))
     start = sim.world.robot_pos.copy()
     sim.run(steps)
@@ -52,14 +52,14 @@ def test_sizes_of_the_flaws():
 
 
 def test_one_setting_can_be_changed_or_used_alone():
-    v = run("sensorgain=0.5", steps=1)[0].variation
+    v = run("sensor_gain=0.5", steps=1)[0].variation
     assert v.gain == 0.5 and v.noise == 0.03
-    v = run("level=0,sensorgain=0.5", steps=1)[0].variation
+    v = run("level=0,sensor_gain=0.5", steps=1)[0].variation
     assert v.gain == 0.5 and v.noise == 0 and (v.motor == 1).all()
 
 
 def test_failed_sensors_read_zero():
-    sim, _ = run("level=0,sensorfailure=0.5", seeds=range(100))
+    sim, _ = run("level=0,sensor_failure=0.5", seeds=range(100))
     works = sim.variation._flaws[0][2]
     assert 0.4 < works.mean() < 0.6
     assert (sim.robot.sensors[0].readings[~works] == 0).all()
@@ -84,7 +84,7 @@ def test_yes_or_no_sensors_stay_so():
 
 
 def test_wheels():
-    sim, _ = run("level=0,motorgain=0.1,wheelbase=0.05", steps=0)
+    sim, _ = run("level=0,motor_gain=0.1,wheelbase=0.05", steps=0)
     v, w = sim.variation, sim.world
     w.wheel[:] = (0.1, 0.1)
     v.after_acting()
@@ -95,7 +95,7 @@ def test_wheels():
     np.testing.assert_allclose(w.wheel[..., 1], 0.1 * v.turn)
 
 
-@pytest.mark.parametrize("bad", ["sensorgian=0.1", "motorgain=1.5", "sensornoise=-1"])
+@pytest.mark.parametrize("bad", ["sensorgian=0.1", "motor_gain=1.5", "sensor_noise=-1"])
 def test_bad_settings(bad):
     with pytest.raises(ValueError, match="variation"):
         run(bad)
@@ -104,6 +104,6 @@ def test_bad_settings(bad):
 def test_flying_robots_have_no_wheels(example):
     from pybotevolver import load_config
     cfg = load_config(example("navigation3d.conf"), "--variation level=1")
-    make_simulator(cfg, seeds=[0], steps=3).sense()
+    make_simulator(cfg, seed=0, steps=3).sense()
     with pytest.raises(ValueError, match="wheels"):
-        make_simulator(load_config(example("navigation3d.conf"), "--variation motorgain=0.1"), seeds=[0])
+        make_simulator(load_config(example("navigation3d.conf"), "--variation motor_gain=0.1"), seed=0)

@@ -12,7 +12,7 @@
 # %%
 from pybotevolver.studio import by_hand, watch, with_sensor
 
-with_eyes = with_sensor(experiment, "WallRaySensor", range=0.6, numbersensors=8, angle=45)
+with_eyes = with_sensor(experiment, "WallRaySensor", range=0.6, num_sensors=8, angle=45)
 
 
 def explorer(me):

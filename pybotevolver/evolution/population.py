@@ -23,8 +23,8 @@ class Population:
         self.genome_length = int(genome_length)
         self.size = args.int("size", 100)
         self.generations = args.int("generations", 100)
-        self.samples = args.int("samples", 5)
-        self.mutation_rate = args.float("mutationrate", 0.1)
+        self.episodes = args.int("episodes", 5)
+        self.mutation_rate = args.float("mutation_rate", 0.1)
         self.generation = 0
         self.generation_seed = 0
         self.genomes = np.zeros((0, self.genome_length))
@@ -34,28 +34,49 @@ class Population:
         self.behaviour_names: List[str] = []
         self.best_genome: Optional[np.ndarray] = None
         self.best_fitness = -np.inf
-        # increasing samples / steps
-        self.inc_samples = None
-        if "increasesamplesperindividual" in args:
-            self.inc_samples = (args.int("startsamples"), args.int("endsamples"), args.float("samplespergeneration"))
+        # increasing episodes / steps
+        self.inc_episodes = None
+        if "increase_episodes_per_individual" in args:
+            self.inc_episodes = (args.int("start_episodes"), args.int("end_episodes"), args.float("episodes_per_generation"))
         self.inc_steps = None
-        if "increasestepsperrun" in args:
-            self.inc_steps = (args.int("startsteps"), args.int("endsteps"), args.float("stepspergeneration"))
+        if "increase_steps_per_run" in args:
+            self.inc_steps = (args.int("start_steps"), args.int("end_steps"), args.float("steps_per_generation"))
         # fitness threshold
         self.threshold = None
         self.above_threshold = 0
         self.threshold_reached = False
-        if "enablefitnessthreshold" in args:
-            self.threshold = (args.float("fitnessthreshold"), args.int("numberofgenerationsabovefitnessthresholdrequired"))
+        if "enable_fitness_threshold" in args:
+            self.threshold = (args.float("fitness_threshold"), args.int("threshold_generations"))
+
+    # ------------------------------------------------------------------ ask and tell
+    def ask(self) -> np.ndarray:
+        """The genomes to test now, (size, genes). The same ones until :meth:`tell` has their scores."""
+        if not len(self.genomes):
+            self.create_random_population()
+        elif self.evaluated:
+            self.create_next_generation()
+        return self.genomes
+
+    def tell(self, fitness: np.ndarray, behaviours: Optional[np.ndarray] = None) -> None:
+        """The score of every genome of the last :meth:`ask`, (size,), higher is better. Algorithms that look for
+        different behaviours also need ``behaviours``, (size, values), each value from 0 to 1."""
+        fitness = np.asarray(fitness, dtype=float)
+        if fitness.shape != (len(self.genomes),):
+            raise ValueError(f"tell needs one score for each of the {len(self.genomes)} genomes, not an array of shape {fitness.shape}")
+        if behaviours is not None:
+            self.behaviours = np.asarray(behaviours, dtype=float)
+        if self.uses_behaviour and (self.behaviours.ndim != 2 or len(self.behaviours) != len(fitness)):
+            raise ValueError(f"{type(self).__name__} needs behaviours, an array with a row for each genome")
+        self.set_fitness(fitness)
 
     def prepare(self, controller) -> None:
         """Called once before evolving, for algorithms that need to know what the genes are."""
 
     # ------------------------------------------------------------------ schedule
-    def samples_per_chromosome(self) -> int:
-        if self.inc_samples is None:
-            return self.samples
-        start, end, per_gen = self.inc_samples
+    def episodes_per_genome(self) -> int:
+        if self.inc_episodes is None:
+            return self.episodes
+        start, end, per_gen = self.inc_episodes
         return int(min(start + self.generation * per_gen, end))
 
     def steps_per_sample(self, default: int) -> int:
@@ -67,7 +88,7 @@ class Population:
     def sample_seeds(self) -> np.ndarray:
         """Environment seeds for this generation (shared by all individuals)."""
         rng = np.random.default_rng(self.generation_seed & 0xFFFFFFFFFFFFFFFF)
-        return rng.integers(0, 2 ** 62, size=self.samples_per_chromosome())
+        return rng.integers(0, 2 ** 62, size=self.episodes_per_genome())
 
     # ------------------------------------------------------------------ evaluation
     @property
@@ -178,7 +199,7 @@ class Population:
         stored = Args(str(d["args"]))
         if args is not None:  # command line / conf values (e.g. more generations) override
             for k, v in args.items():
-                if k.lower() not in ("load", "showbest", "parentfolder", "genomelength"):
+                if k.lower() not in ("load", "show_best", "parent_folder", "genome_length"):
                     stored.set(k, v)
         pop = cls(stored, int(d["genome_length"]))
         pop.generation = int(d["generation"])
@@ -200,14 +221,14 @@ class Population:
 class MuLambdaPopulation(Population):
     """(mu, lambda) evolution with elitism: the best ``lambda`` individuals are parents,
     the best ``elites`` are copied unchanged, the rest are mutated copies of the parents
-    (gaussian mutation, rate ``mutationrate``, genes clamped to [-10, 10])."""
+    (gaussian mutation, rate ``mutation_rate``, genes clamped to [-10, 10])."""
 
     def __init__(self, args, genome_length):
         super().__init__(args, genome_length)
         self.elites = args.int("elites", 5)
         self.lambda_ = args.int("lambda", args.int("mu", 5))
-        self.fixed_initial = args.bool("fixedinitialpopulation")
-        self.initial_weights = args.floats("initialweights")
+        self.fixed_initial = args.bool("fixed_initial_population")
+        self.initial_weights = args.floats("initial_weights")
         if self.lambda_ >= self.size:
             raise ValueError(f"There are {self.size} individuals in the population and lambda is {self.lambda_}")
         if self.elites >= self.size:
@@ -254,8 +275,8 @@ class SimpleGAPopulation(Population):
         super().__init__(args, genome_length)
         self.elites = args.int("elites", 1)
         self.tournament = args.int("tournament", 3)
-        self.crossover = args.float("crossoverrate", 0.5)
-        self.sigma = args.float("mutationsigma", 1.0)
+        self.crossover = args.float("crossover_rate", 0.5)
+        self.sigma = args.float("mutation_sigma", 1.0)
 
     def create_next_generation(self):
         rng = np.random.default_rng(self.generation_seed & 0xFFFFFFFFFFFFFFFF)

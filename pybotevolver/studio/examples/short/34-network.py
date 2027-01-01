@@ -17,10 +17,10 @@ for kind in ("Perceptron", "MultilayerPerceptron", "CTRNNMultilayer"):
     other = experiment.copy()
     network = other["--controllers"].sub("network")
     network.set("classname", kind)
-    network.set("hiddennodes", 5)
+    network.set("hidden_nodes", 5)
     other["--controllers"].set("network", network)
     trained_with[kind] = train(other, name=kind, live=False)
-    print(kind, "has", len(trained_with[kind].genome), "weights")
+    print(kind, "has", len(trained_with[kind].best_genome), "weights")
 
 curves(trained_with)
 

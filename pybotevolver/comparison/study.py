@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 import numpy as np
 
-from ..config import Config, load_config
+from ..config import Config, load_config, parse_conf_string
 from ..registry import absolute_plugins
 from .results import Results, write_json
 
@@ -60,6 +60,13 @@ def _same(a: Config, b: Config, own: bool) -> bool:
     return part(a) == part(b)
 
 
+def _same_job(a: dict, b: dict) -> bool:
+    """Whether two runs are the same. Settings may have been written with the names of version 0.1."""
+    def plain(job):
+        return {k: parse_conf_string(v).to_conf() if k in ("conf", "test_conf") else v for k, v in job.items()}
+    return plain(a) == plain(b)
+
+
 def _evolution_plan(cfg: Config) -> Tuple[Callable[[int], int], int]:
     """(experience of generation g, planned generations) of an evolution."""
     from ..config import Args
@@ -71,11 +78,11 @@ def _evolution_plan(cfg: Config) -> Tuple[Callable[[int], int], int]:
     evo = create_evolution(probe, quiet=True)
     if not evo.genome_length:
         raise ValueError("this experiment has nothing to evolve. To train it with deep RL, give it an --rl section")
-    pop, robots = evo.population, make_simulator(probe, steps=1).world.N
+    pop, robots = evo.population, make_simulator(probe, steps=1).world.num_robots
 
     def cost(g):
         pop.generation = g
-        return pop.size * pop.samples_per_chromosome() * pop.steps_per_sample(evo.env_steps) * robots
+        return pop.size * pop.episodes_per_genome() * pop.steps_per_sample(evo.env_steps) * robots
     return cost, pop.generations
 
 
@@ -84,7 +91,7 @@ def _plan(cfg: Config, kind: str) -> int:
     if kind == "rl":
         from ..rl.core import RobotSimulation
         learn = cfg["--rl"].str("learn")
-        if not RobotSimulation(cfg, worlds=1, learn=[x for x in learn.split(";") if x] if learn else None).learn:
+        if not RobotSimulation(cfg, num_envs=1, learn=[x for x in learn.split(";") if x] if learn else None).learn:
             raise ValueError("there is no robot group left to train")
         return int(cfg["--rl"].float("timesteps", 100000))
     cost, generations = _evolution_plan(cfg)
@@ -168,7 +175,7 @@ def _start(folder: str) -> subprocess.Popen:
 
 
 def compare(methods: Mapping[str, Union[Config, str]], output: str, runs: int = 10, experience: Union[int, str, None] = None,
-            samples: int = 100, points: int = 10, seed: int = 1, jobs: int = 0, title: str = "", score_name: str = "",
+            episodes: int = 100, points: int = 10, seed: int = 1, jobs: int = 0, title: str = "", score_name: str = "",
             quiet: bool = False, on_run: Optional[Callable[[int, int], None]] = None,
             should_stop: Optional[Callable[[], bool]] = None) -> Results:
     """Train every method ``runs`` times, test the results, and write a report in the folder ``output``.
@@ -178,7 +185,7 @@ def compare(methods: Mapping[str, Union[Config, str]], output: str, runs: int = 
     reinforcement learning, any other with evolution. Run k of every method uses the random seed ``seed + k - 1``.
 
     ``experience``: robot-steps of training for every run. None trains as long as each experiment says, and
-    ``"same"`` gives all of them as much as the longest one. ``samples``: how many new layouts each controller is
+    ``"same"`` gives all of them as much as the longest one. ``episodes``: how many new layouts each controller is
     tested on. ``points``: how many times during its training a controller is tested, for the learning curves.
     ``jobs``: runs at the same time (default: one for each core).
 
@@ -186,9 +193,9 @@ def compare(methods: Mapping[str, Union[Config, str]], output: str, runs: int = 
     given more ``runs`` or more methods. ``on_run(done, total)`` is called after each run. When ``should_stop()``
     becomes true, the unfinished runs are dropped and the report covers the others.
     """
-    runs, samples, points = int(runs), int(samples), int(points)
+    runs, samples, points = int(runs), int(episodes), int(points)
     if runs < 1 or samples < 1 or points < 1:
-        raise ValueError("runs, samples and points must be at least 1")
+        raise ValueError("runs, episodes and points must be at least 1")
     configs = {}
     for name, m in methods.items():
         if isinstance(m, str):
@@ -204,7 +211,7 @@ def compare(methods: Mapping[str, Union[Config, str]], output: str, runs: int = 
             job = {key: m[key] for key in ("kind", "conf", "test_conf", "source", "planned")}
             job.update(seed=k, samples=samples, points=points, test_seed=seed)
             old = _read(os.path.join(folder, "job.json"))
-            if old is not None and old != job:
+            if old is not None and not _same_job(old, job):
                 raise ValueError(f"{output} already holds a comparison in which {m['name']} has other settings. "
                                  "Choose another output folder, or repeat the settings to continue it.")
             if not os.path.exists(os.path.join(folder, "result.json")):

@@ -16,7 +16,7 @@ from .sensors import RobotSensor, Sensor
 def pairwise(w):
     """Distances between the robots (E, N, N), infinite to itself and to robots that do not exist."""
     d = pairwise_distances(w.robot_pos, w.robot_pos, w.java_math)
-    real = w.robot_active[:, :, None] & w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
+    real = w.robot_active[:, :, None] & w.robot_active[:, None, :] & ~np.eye(w.num_robots, dtype=bool)[None]
     return np.where(real, d, np.inf)
 
 
@@ -37,7 +37,7 @@ class RobotHeadingSensor(Sensor):
         self.n_values = 2
         self.range = args.float("range", 1.0)
         self.noise = np.radians(args.float("noise", 0.0))
-        self.readings = np.zeros((world.E, world.N, 2))
+        self.readings = np.zeros((world.num_envs, world.num_robots, 2))
 
     def update(self) -> None:
         w = self.world
@@ -66,7 +66,7 @@ class TeamRobotSensor(RobotSensor):
     def targets(self):
         w = self.world
         same = w.robot_team[:, :, None] == w.robot_team[:, None, :]
-        valid = w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
+        valid = w.robot_active[:, None, :] & ~np.eye(w.num_robots, dtype=bool)[None]
         return w.robot_pos, valid & (~same if self.other else same)
 
 
@@ -76,10 +76,10 @@ class CollectiveTransportEnvironment(Environment):
     """A heavy round object that the robots have to push into a target zone together.
 
     The object is a prey (sensed by ``PreySensor``) and the target a nest (``NestSensor``). It
-    only moves while at least ``robotsneeded`` (3) robots touch it. Every sample puts the
+    only moves while at least ``robots_needed`` (3) robots touch it. Every sample puts the
     target, the object and the robots at random places.
 
-    Parameters: ``objectradius`` (0.2), ``targetradius`` (0.4), ``mindistance`` (1.2, from the
+    Parameters: ``object_radius`` (0.2), ``target_radius`` (0.4), ``min_distance`` (1.2, from the
     object to the target at the start), ``margin`` (0.3; the object starts one more robot
     length away from the walls, so that robots can get behind it), plus the usual ``width``,
     ``height``, ``steps`` and ``arena``. The statistic ``delivered`` is 1 once the centre of
@@ -90,12 +90,12 @@ class CollectiveTransportEnvironment(Environment):
 
     def __init__(self, world, args):
         super().__init__(world, args)
-        self.object_radius = args.float("objectradius", 0.2)
-        self.robots_needed = args.int("robotsneeded", 3)
-        self.target_radius = args.float("targetradius", 0.4)
-        self.min_distance = args.float("mindistance", 1.2)
+        self.object_radius = args.float("object_radius", 0.2)
+        self.robots_needed = args.int("robots_needed", 3)
+        self.target_radius = args.float("target_radius", 0.4)
+        self.min_distance = args.float("min_distance", 1.2)
         self.margin = args.float("margin", 0.3)
-        self.start_distance = np.ones(world.E)
+        self.start_distance = np.ones(world.num_envs)
 
     def setup(self) -> None:
         super().setup()
@@ -104,19 +104,19 @@ class CollectiveTransportEnvironment(Environment):
         room = half - self.object_radius - 2 * w.robot_radius
         if np.any(room <= 0):
             raise ValueError("CollectiveTransportEnvironment: the arena is too small for the object")
-        u = w.per_world_uniform((T * 4 + w.N * T * 3,))
-        worlds = np.arange(w.E)
+        u = w.per_world_uniform((T * 4 + w.num_robots * T * 3,))
+        worlds = np.arange(w.num_envs)
         # the first random layout with the object far enough from the target, or else the farthest
-        cand = u[:, :T * 4].reshape(w.E, T, 2, 2) * 2 - 1
+        cand = u[:, :T * 4].reshape(w.num_envs, T, 2, 2) * 2 - 1
         target, thing = cand[:, :, 0] * half, cand[:, :, 1] * room
         apart = np.linalg.norm(target - thing, axis=-1)
         pick = np.argmax(np.minimum(apart, self.min_distance), axis=1)
         target, thing = target[worlds, pick], thing[worlds, pick]
         # each robot takes the first of its places that is not on top of the object
-        spots = u[:, T * 4:].reshape(w.E, w.N, T, 3)
+        spots = u[:, T * 4:].reshape(w.num_envs, w.num_robots, T, 3)
         pos = (spots[..., :2] * 2 - 1) * half
         clear = np.linalg.norm(pos - thing[:, None, None], axis=-1) > self.object_radius + 2 * w.robot_radius
-        e, n = np.meshgrid(worlds, np.arange(w.N), indexing="ij")
+        e, n = np.meshgrid(worlds, np.arange(w.num_robots), indexing="ij")
         k = np.argmax(clear, axis=-1)
         self.place_robots(pos[e, n, k], spots[e, n, k, 2] * 2 * np.pi)
         w.allocate_prey(1, self.object_radius, float(self.robots_needed))
@@ -146,14 +146,14 @@ class CollectiveTransportEnvironment(Environment):
 class PredatorPreyEnvironment(Environment):
     """Predators hunt prey, and both are robots. The first ``predators`` (3) robots of the swarm
     are the predators (team 1, red) and the rest are the prey (team 2, blue). A prey is caught
-    when ``catchers`` (1) predators are within ``catchdistance`` (0.03) of touching it.
+    when ``catchers`` (1) predators are within ``catch_distance`` (0.03) of touching it.
 
-    * ``preybehaviour=flee`` (default): the prey follow a fixed rule instead of the controller.
-      They run from the predators within ``fleerange`` (1.0) and keep off the walls.
-      ``preybehaviour=controller`` lets the controller drive them, so that they can learn too.
-    * ``preyspeed`` (1.0): speed of the prey, relative to the predators' top speed.
+    * ``prey_behaviour=flee`` (default): the prey follow a fixed rule instead of the controller.
+      They run from the predators within ``flee_range`` (1.0) and keep off the walls.
+      ``prey_behaviour=controller`` lets the controller drive them, so that they can learn too.
+    * ``prey_speed`` (1.0): speed of the prey, relative to the predators' top speed.
     * ``respawn`` (1): a caught prey reappears far from the predators. With 0 it is out.
-    * ``mindistance`` (1.0): the prey start at least this far from every predator, if there is room.
+    * ``min_distance`` (1.0): the prey start at least this far from every predator, if there is room.
     * ``margin`` (0.3) keeps the starting places away from the edges.
 
     The statistic ``caught`` counts catches. ``catches`` (worlds, robots) says how many times
@@ -167,45 +167,45 @@ class PredatorPreyEnvironment(Environment):
         super().__init__(world, args)
         self.n_predators = args.int("predators", 3)
         self.catchers = max(1, args.int("catchers", 1))
-        self.catch_distance = args.float("catchdistance", 0.03)
-        self.behaviour = (args.str("preybehaviour", "flee") or "flee").lower()
+        self.catch_distance = args.float("catch_distance", 0.03)
+        self.behaviour = (args.str("prey_behaviour", "flee") or "flee").lower()
         if self.behaviour not in ("flee", "controller"):
-            raise ValueError(f"preybehaviour must be flee or controller, not {self.behaviour!r}")
-        self.flee_range = args.float("fleerange", 1.0)
-        self.prey_speed = args.float("preyspeed", 1.0)
+            raise ValueError(f"prey_behaviour must be flee or controller, not {self.behaviour!r}")
+        self.flee_range = args.float("flee_range", 1.0)
+        self.prey_speed = args.float("prey_speed", 1.0)
         self.respawn = not args.flag_is_false("respawn")
-        self.min_distance = args.float("mindistance", 1.0)
+        self.min_distance = args.float("min_distance", 1.0)
         self.margin = args.float("margin", 0.3)
 
     def setup(self) -> None:
         super().setup()
         w = self.world
-        if not 0 < self.n_predators < w.N:
-            raise ValueError(f"predators={self.n_predators} leaves no predators or no prey among {w.N} robots")
+        if not 0 < self.n_predators < w.num_robots:
+            raise ValueError(f"predators={self.n_predators} leaves no predators or no prey among {w.num_robots} robots")
         if self.catchers > self.n_predators:
             raise ValueError(f"catchers={self.catchers} is more than the {self.n_predators} predators")
-        self.hunts = np.arange(w.N) < self.n_predators
+        self.hunts = np.arange(w.num_robots) < self.n_predators
         w.robot_team[:] = np.where(self.hunts, self.PREDATOR, self.PREY)
         plain = ~w.body_color.any(-1)               # robots whose colour nobody has chosen
         w.body_color[:] = np.where(plain[..., None], np.where(self.hunts[:, None], (0.85, 0.2, 0.15), (0.2, 0.45, 0.9)),
                                    w.body_color)
         self.half = np.array([w.width / 2, w.height / 2]) - self.margin
-        u = w.per_world_uniform((w.N, self.TRIES + 1, 2))
+        u = w.per_world_uniform((w.num_robots, self.TRIES + 1, 2))
         pos = (u[:, :, 0] * 2 - 1) * self.half
         predators = pos[:, :self.n_predators]
-        for n in range(self.n_predators, w.N):
+        for n in range(self.n_predators, w.num_robots):
             pos[:, n] = self._far_from(predators, w.robot_active[:, :self.n_predators], u[:, n, 1:])
-        self.place_robots(pos, w.per_world_uniform((w.N,)) * 2 * np.pi)
-        self.catches = np.zeros((w.E, w.N))
+        self.place_robots(pos, w.per_world_uniform((w.num_robots,)) * 2 * np.pi)
+        self.catches = np.zeros((w.num_envs, w.num_robots))
         self.caught = self.counter("caught")
         from .actuators import TwoWheelActuator
         wheels = self.robot.actuator_by_type(TwoWheelActuator)
         if wheels is None and self.behaviour == "flee":
-            raise ValueError("preybehaviour=flee needs robots with a TwoWheelActuator")
+            raise ValueError("prey_behaviour=flee needs robots with a TwoWheelActuator")
         self.top_speed = wheels.max_speed if wheels is not None else 0.0
 
     def _far_from(self, predators, exist, u) -> np.ndarray:
-        """The first of the random places (M, tries, 2) at least ``mindistance`` from every
+        """The first of the random places (M, tries, 2) at least ``min_distance`` from every
         predator (M, predators, 2), or else the one farthest from them -> (M, 2)."""
         cand = (u * 2 - 1) * self.half
         d = np.linalg.norm(cand[:, :, None] - predators[:, None], axis=-1)

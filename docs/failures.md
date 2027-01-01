@@ -42,7 +42,7 @@ come from the command:
 
 ```bash
 pybotevolver failures runs/forage --set "--failures start=0"           # from the first step
-pybotevolver failures runs/forage --set "--failures sensorids=3"       # only the sensor with id 3 can fail
+pybotevolver failures runs/forage --set "--failures sensor_ids=3"       # only the sensor with id 3 can fail
 ```
 
 It works for controllers trained with [reinforcement learning](rl.md) too.
@@ -60,7 +60,7 @@ quarter and three quarters of the trial.
 |---|---|---|
 | `robots` | 0 | How many robots stop: a number, or a share of the swarm such as `40%` |
 | `sensors` | 0 | How many robots lose their sensors: a number or a share. They are other robots than those that stop, as long as there are enough. |
-| `sensorids` | all | Which sensors fail, by `id`, separated by `;` |
+| `sensor_ids` | all | Which sensors fail, by `id`, separated by `;` |
 | `among` | all | Which robots can fail: `0-2`, `even`, `0;4`... Useful with [groups](reference/controllers.md#policycontroller-different-controllers-for-different-robots), or to break only the predators of a hunt. |
 | `start` | 0.5 | Earliest moment of a failure, as a share of the trial |
 | `end` | `start` | Latest moment. Each robot gets its own random moment between the two. |
@@ -144,10 +144,10 @@ flocking example it made no difference to stopped robots at all. So evolve sever
 ## From Python
 
 ```python
-from pybotevolver import load_config, best_genome, failure_test, plot_failures, with_failures
+from pybotevolver import best_genome, failure_test, load_config, plot_failures, with_failures
 
-cfg = load_config("runs/collective_transport/_showbest_current.conf")
-results = failure_test(cfg, best_genome(cfg), samples=100)   # {"robots": {0: scores, 1: scores...}, "sensors": {...}}
+cfg = load_config("runs/collective_transport")
+results = failure_test(cfg, best_genome(cfg), episodes=100)   # {"robots": {0: scores, 1: scores...}, "sensors": {...}}
 plot_failures(results)
 
 two_fail = with_failures(cfg, robots=2, start=0.25)          # a copy of the experiment, for make_simulator

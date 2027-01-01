@@ -6,18 +6,18 @@ from pybotevolver.evolution.evolution import genome_length
 from pybotevolver.sim import crazyflie
 
 BASE = """
---robots classname=CrazyflieRobot,numberofrobots={n},{extra}
+--robots classname=CrazyflieRobot,num_robots={n},{extra}
   sensors=(CrazyflieRangerSensor_1=(classname=CrazyflieRangerSensor,id=1),
            CrazyflieVelocitySensor_2=(classname=CrazyflieVelocitySensor,id=2)),
   actuators=(MultirotorActuator_1=(classname=MultirotorActuator,noise=0,id=1))
 --controllers classname=DummyController
---environment classname=AerialForageEnvironment,numberofpreys=0,numberofobstacles={o},steps=100,ceiling=4,boundary=6
+--environment classname=AerialForageEnvironment,num_prey=0,num_obstacles={o},steps=100,ceiling=4,boundary=6
 --random-seed 1
 """
 
 
 def sim_for(n=1, o=0, extra=""):
-    sim = make_simulator(parse_conf_string(BASE.format(n=n, o=o, extra=extra)), seeds=[0])
+    sim = make_simulator(parse_conf_string(BASE.format(n=n, o=o, extra=extra)), seed=0)
     for k in range(n):
         put(sim, k, 0.0, 2.0 * k, 2.0)
     return sim
@@ -32,7 +32,7 @@ def put(sim, n, x, y, z, ori=0.0):
 
 def fly(sim, forward, turn, climb, steps):
     """Commands between -1 and 1. Returns the largest tilt seen, in degrees."""
-    one = np.ones((1, sim.world.N))
+    one = np.ones((1, sim.world.num_robots))
     sim.robot.actuators[0].set_values(*[one * (c + 1) / 2 for c in (forward, turn, climb)])
     most = 0.0
     for _ in range(steps):
@@ -149,15 +149,15 @@ def test_defaults_and_errors():
         sim_for(extra="mass=0.06,")
     text = BASE.format(n=1, o=0, extra="")
     with pytest.raises(ValueError, match="3D"):
-        make_simulator(parse_conf_string(text.replace("AerialForageEnvironment", "EmptyEnvironment")), seeds=[0])
+        make_simulator(parse_conf_string(text.replace("AerialForageEnvironment", "EmptyEnvironment")), seed=0)
     with pytest.raises(ValueError, match="CrazyflieRobot"):
-        make_simulator(parse_conf_string(text.replace("=CrazyflieRobot", "=MultirotorRobot")), seeds=[0])
+        make_simulator(parse_conf_string(text.replace("=CrazyflieRobot", "=MultirotorRobot")), seed=0)
 
 
 def test_example_runs(example):
     cfg = load_config(example("crazyflie.conf"))
     genes = genome_length(cfg)
-    sim = make_simulator(cfg, seeds=[1, 2], steps=30)
+    sim = make_simulator(cfg, seed=[1, 2], steps=30)
     sim.set_genomes(np.random.default_rng(0).normal(0, 2, (2, genes)))
     sim.run()
     w = sim.world

@@ -22,7 +22,7 @@ class TurboActuator(Actuator):
     def __init__(self, world, robot, aid, args):
         super().__init__(world, robot, aid, args)
         self.factor = args.float("factor", 2)
-        self.on = np.zeros((world.E, world.N), dtype=bool)
+        self.on = np.zeros((world.num_envs, world.num_robots), dtype=bool)
 
     def apply(self):
         self.world.wheel[self.on] *= self.factor

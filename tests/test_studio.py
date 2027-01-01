@@ -57,7 +57,7 @@ def test_a_program_drives_the_robots():
         else:
             me.wheels(0.3, -0.3)
 
-    good, still = evaluate(by_hand(cfg, follow), layouts=10), evaluate(by_hand(cfg, lambda me: None), layouts=10)
+    good, still = evaluate(by_hand(cfg, follow), episodes=10), evaluate(by_hand(cfg, lambda me: None), episodes=10)
     assert good.mean > 0.4 > 0.05 > abs(still.mean)
     paths = watch(by_hand(cfg, lambda me: None)).paths
     assert np.allclose(paths[0], paths[-1], atol=0.02)
@@ -86,20 +86,20 @@ def test_a_program_has_memory_and_directions():
 
 def test_own_fitness_and_sensor():
     cfg = experiment(world=dict(robots=3))
-    ones = with_fitness(cfg, lambda w: np.ones((w.E, w.N)))
-    assert evaluate(ones, layouts=4).scores == pytest.approx(np.ones(4))
+    ones = with_fitness(cfg, lambda w: np.ones((w.num_envs, w.num_robots)))
+    assert evaluate(ones, episodes=4).scores == pytest.approx(np.ones(4))
     assert cfg["--evaluation"].classname() == "PhototaxisEvaluationFunction"      # the original stays
 
     def clock(w):
-        return np.full((w.E, w.N), w.time / w.steps)
+        return np.full((w.num_envs, w.num_robots), w.time / w.steps)
     d = watch(with_sensor(cfg, clock)).data()
     values = np.array(d["values"]).reshape(d["frames"], d["robots"], -1)[:, 0, -1]
     assert d["sensors"][-1]["name"].startswith("clock") and values[0] == 0 and values[-1] > 95
 
     def clock(w):                                 # noqa: F811  another function with the same name
-        return np.zeros((w.E, w.N))
+        return np.zeros((w.num_envs, w.num_robots))
     first, second = with_fitness(cfg, clock), with_fitness(cfg, lambda w: 0)
-    assert evaluate(first, layouts=2).mean == 0
+    assert evaluate(first, episodes=2).mean == 0
     with pytest.raises(ValueError, match="one number per robot"):
         watch(second)
     groups = with_fitness(experiment(method="rl", shared=dict(controllers=2)), clock)["--controllers"].sub("groups")
@@ -111,15 +111,15 @@ def test_own_fitness_and_sensor():
 def test_training_gives_the_same_result_with_and_without_pictures():
     cfg = with_fitness(experiment(), lambda w: 1 - np.linalg.norm(w.robot_pos - w.light_pos[:, :1], axis=-1) / 6)
     a, b = train(cfg, "a"), train(cfg, "b", live=False)
-    assert np.array_equal(a.genome, b.genome) and a.score == b.score
+    assert np.array_equal(a.best_genome, b.best_genome) and a.score == b.score
     assert len(a.history) == 5 and a.state == "done" and a.data()["replay"] and not b.data()["replay"]
-    assert evaluate(a, layouts=5).scores.shape == (5,)
+    assert evaluate(a, episodes=5).scores.shape == (5,)
     assert [s["name"] for s in curves(a, b).data()["series"]] == ["a", "b"]
     assert list(curves({"x": a}).trainings) == ["x"]
     with pytest.raises(ValueError, match="one to 3"):
         curves(a, a, a, a)
     pytest.importorskip("matplotlib")
-    for r in (a, watch(a), evaluate(a, layouts=5)):
+    for r in (a, watch(a), evaluate(a, episodes=5)):
         assert r._repr_png_().startswith(b"\x89PNG")
 
 
@@ -128,7 +128,7 @@ def test_deep_rl(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     r = train(experiment(method="rl", world=dict(duration=10)))
     assert r.state == "done" and r.history and os.path.exists(os.path.join(r.folder, "_policy.conf"))
-    assert evaluate(r, layouts=5).scores.shape == (5,) and watch(r).title == "Deep RL"
+    assert evaluate(r, episodes=5).scores.shape == (5,) and watch(r).title == "Deep RL"
 
 
 # ------------------------------------------------------------------------------- tools
@@ -205,13 +205,13 @@ def test_what_the_forms_offer_works_with_every_experiment(task, robot):
     cfg["--environment"].set("steps", 30)
     has = lab.abilities(cfg)
     assert "evolution" in has
-    genome = np.zeros(make_simulator(cfg, seeds=[1]).genome_length)
+    genome = np.zeros(make_simulator(cfg, seed=1).genome_length)
     for tool in ("fitness", "sensor", "program", "chart"):
         for values in offered(tools.tool(tool), has):
             if tool == "chart" and values.get("kind") != "time":
                 continue
             written = tools.write(tool, values)
-            space = dict(experiment=cfg, result=SimpleNamespace(experiment=cfg, genome=genome))
+            space = dict(experiment=cfg, result=SimpleNamespace(experiment=cfg, best_genome=genome))
             exec(written["code"], space)
             for name, kind in written["makes"].items():
                 if kind == "experiment":
@@ -273,7 +273,7 @@ def test_the_help_lists_everything():
     for c, prefix in ((lab.Me, "me."), (lab.Reading, "reading.")):
         for name in vars(c):
             assert name.startswith("_") or prefix + name in ENTRIES, name
-    world = make_simulator(experiment(), seeds=[1]).world
+    world = make_simulator(experiment(), seed=1).world
     for name in ENTRIES:
         if name.startswith("world."):
             assert hasattr(world, name[6:]), name
@@ -305,7 +305,7 @@ def test_every_example_of_the_help_runs(monkeypatch):
             watch(by_hand(cfg, space["robot"]))
         elif name.startswith("world."):
             var = x["example"].split(" = ")[0]
-            exec(f"def score(world):\n    {x['example']}\n    return np.zeros((world.E, world.N)) + (0 * np.sum({var}))", space)
+            exec(f"def score(world):\n    {x['example']}\n    return np.zeros((world.num_envs, world.num_robots)) + (0 * np.sum({var}))", space)
             watch(with_fitness(cfg, space["score"]))
         else:
             exec(x["example"], space)
@@ -367,7 +367,7 @@ def test_every_short_example_runs(example, tmp_path, monkeypatch):
         if k == x["start"]:
             assert tools.fits(x["needs"], lab.abilities(space["experiment"])), "its own experiment must fit"
             population = space["experiment"]["--population"]
-            for key, value in (("size", 12), ("generations", 2), ("samples", 1)):
+            for key, value in (("size", 12), ("generations", 2), ("episodes", 1)):
                 population.set(key, value)
     sys.modules["matplotlib.pyplot"].close("all") if "matplotlib.pyplot" in sys.modules else None
 
@@ -553,7 +553,7 @@ experiment = parse_conf_string('''%s''')
 
 
 def test_training_with_own_functions_and_stopping_it(notebook):
-    text = tools.conf_text(experiment(population=20, generations=200, samples=1, network="ctrnn"))
+    text = tools.conf_text(experiment(population=20, generations=200, episodes=1, network="ctrnn"))
     assert notebook.run(SMALL % text)["ok"]
     cell = notebook.start("""from pybotevolver.studio import *
 def near(world):
@@ -566,7 +566,7 @@ result = train(mine)""")
     events = notebook.until(lambda e: e["type"] == "done" and e["cell"] == cell)
     last = [e for e in events if e["type"] == "display"][-1]["data"][kind]
     assert events[-1]["ok"] and last["state"] == "stopped" and last["replay"] and 3 <= len(last["rows"]) < 200
-    r = notebook.run("evaluate(result, layouts=5)")
+    r = notebook.run("evaluate(result, episodes=5)")
     assert len(r["shown"][0]["application/vnd.pybotevolver.scores+json"]["scores"]) == 5
     assert ["near", "function", ""] in r["variables"] and any(v[:2] == ["result", "result"] for v in r["variables"])
 

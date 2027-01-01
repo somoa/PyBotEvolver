@@ -23,13 +23,13 @@ COLOUR = ",C=(classname=RobotRGBColorActuator,mode=gb,id=2)"
 
 
 def config(robot, net="CTRNNMultilayer", actuators="", controller=None, extra="", hidden=4):
-    controller = controller or (f"classname=NeuralNetworkController,network=(classname={net},hiddennodes={hidden},"
+    controller = controller or (f"classname=NeuralNetworkController,network=(classname={net},hidden_nodes={hidden},"
                                 f"inputs=auto,outputs=auto)")
     return parse_conf_string(f"""
---robots classname={robot[1]},numberofrobots=2,sensors=({robot[0]}),
-  actuators=(W=(classname=TwoWheelActuator,id=1,maxspeed=0.14){actuators})
+--robots classname={robot[1]},num_robots=2,sensors=({robot[0]}),
+  actuators=(W=(classname=TwoWheelActuator,id=1,max_speed=0.14){actuators})
 --controllers {controller}
---environment classname=PhototaxisEnvironment,arena=1,width=1,height=1,mindistance=0.3,margin=0.1,steps=80
+--environment classname=PhototaxisEnvironment,arena=1,width=1,height=1,min_distance=0.3,margin=0.1,steps=80
 --random-seed 1 {extra}""")
 
 
@@ -39,7 +39,7 @@ def genome(cfg, seed=0, size=2.0):
 
 def simulate(cfg, g):
     """Network inputs and outputs of robot 0 during a run in the simulator."""
-    sim = make_simulator(cfg, seeds=[3], genome=g)
+    sim = make_simulator(cfg, seed=3, genome=g)
     xs, ys = [], []
     for _ in range(sim.steps):
         sim.sense()
@@ -142,7 +142,7 @@ def test_wrong_format():
 
 
 def test_warns_when_trained_too_fast():
-    cfg = parse_conf_string(config(EPUCK).to_conf().replace("maxspeed=0.14", "maxspeed=0.3"))
+    cfg = parse_conf_string(config(EPUCK).to_conf().replace("max_speed=0.14", "max_speed=0.3"))
     with pytest.warns(UserWarning, match="reaches 0.142 m/s"):
         describe(cfg, genome(cfg))
 
@@ -163,7 +163,7 @@ def test_closeness_and_brightest():
 
 
 def test_epuck_light_sensor():
-    sim = make_simulator(config(EPUCK), seeds=[0])
+    sim = make_simulator(config(EPUCK), seed=0)
     w, sensor = sim.world, sim.robot.sensors[2]
     w.robot_pos[0, 0], w.robot_ori[0, 0], w.light_pos[0, 0] = (0, 0), 0.0, (0.0, 0.4)  # light on the left
     sensor.update()
@@ -213,7 +213,7 @@ def test_aseba_program(tmp_path):
 
 
 def test_other_time_steps_use_the_timer():
-    cfg = config(THYMIO, extra="--simulator timedelta=0.05")
+    cfg = config(THYMIO, extra="--simulator time_delta=0.05")
     code = aseba.program(describe(cfg, genome(cfg)))
     assert "timer.period[0] = 50" in code and "onevent timer0" in code
 
@@ -342,7 +342,7 @@ def test_c_folder(tmp_path):
 def test_command_line(tmp_path, example, capsys):
     out = tmp_path / "run"
     main(["evolve", example("thymio_explore.conf"), "--output", str(out), "--quiet", "--workers", "1", "--set",
-          "--population +generations=2,size=6,samples=1 --environment +steps=20"])
+          "--population +generations=2,size=6,episodes=1 --environment +steps=20"])
     main(["export", str(out), "--format", "python", "--output", str(tmp_path / "t.py")])
     assert "Wrote" in capsys.readouterr().out
     main(["export", str(out), "--generation", "0", "--output", str(tmp_path / "e.py"), "--format", "python"])
@@ -360,16 +360,16 @@ def test_examples_can_be_exported(example, name):
 
 def test_exploration_fitness(example):
     from pybotevolver.evolution.evaluation import create_evaluation
-    cfg = load_config(example("thymio_explore.conf"), "--environment +width=1,height=1,steps=4 --robots +numberofrobots=2")
-    sim = make_simulator(cfg, seeds=[0])
+    cfg = load_config(example("thymio_explore.conf"), "--environment +width=1,height=1,steps=4 --robots +num_robots=2")
+    sim = make_simulator(cfg, seed=0)
     ev, w = create_evaluation(sim, cfg["--evaluation"]), sim.world
     w.collided[:] = False
     w.robot_pos[0] = [(-0.4, -0.4), (-0.4, -0.4)]
     ev.update(sim)
-    assert ev.get_fitness()[0] == pytest.approx(1 / 25)
+    assert ev.fitness()[0] == pytest.approx(1 / 25)
     ev.update(sim)  # nothing new
     w.robot_pos[0, 1] = (0.4, 0.4)
-    w.collided[0, 0] = True  # one of two robots, one of four steps, wallpenalty=1
+    w.collided[0, 0] = True  # one of two robots, one of four steps, wall_penalty=1
     ev.update(sim)
-    assert ev.get_fitness()[0] == pytest.approx(2 / 25 - 1 / 8)
-    np.testing.assert_allclose(ev.get_robot_fitness()[0], [2 / 25 - 1 / 4, 2 / 25])
+    assert ev.fitness()[0] == pytest.approx(2 / 25 - 1 / 8)
+    np.testing.assert_allclose(ev.robot_fitness()[0], [2 / 25 - 1 / 4, 2 / 25])

@@ -44,7 +44,7 @@ def test_roundtrip(example):
 
 def test_yaml_equals_conf(example):
     y = load_config(example("go_to_nest.yaml"))
-    assert y["--robots"].sub("sensors").sub("NestSensor_1").int("numbersensors") == 4
+    assert y["--robots"].sub("sensors").sub("NestSensor_1").int("num_sensors") == 4
     assert y.random_seed == 1
 
 

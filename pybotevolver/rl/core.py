@@ -1,6 +1,6 @@
 """The engine behind every reinforcement learning environment of PyBotEvolver.
 
-:class:`RobotSimulation` runs ``worlds`` copies of an experiment side by side, like
+:class:`RobotSimulation` runs ``num_envs`` copies of an experiment side by side, like
 evolution does, and exposes the robots of chosen *learning groups* as agents: it returns
 their observations (the network inputs), takes their actions (the network outputs) and
 gives them rewards. Robots of the other groups keep following their own policies, which
@@ -15,7 +15,8 @@ forwards for a wheel).
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence
+from functools import cached_property
+from typing import Dict, List, Optional, Sequence, Union
 
 import numpy as np
 
@@ -50,20 +51,22 @@ class RobotSimulation:
     """Batched multi-agent view of an experiment.
 
     ``learn``: names of the groups whose actions come from outside (default: every group
-    whose policy is trainable and has not been trained, or the only group). ``worlds``: how
-    many worlds run in parallel. ``seed``: seeds the episodes.
+    whose policy is trainable and has not been trained, or the only group). ``num_envs``: how
+    many worlds run side by side. ``seed``: seeds the episodes. Results have the shapes of Gymnasium's
+    vector environments, in a dict with one entry for each learning group.
     """
 
-    def __init__(self, config: Config, worlds: int = 16, learn: Optional[Sequence[str]] = None, seed: int = 0,
+    def __init__(self, config: Config, num_envs: int = 16, learn: Optional[Sequence[str]] = None, seed: int = 0,
                  steps: Optional[int] = None):
         _ensure_loaded()
         self.config = rl_config(config)
-        self.n_worlds = int(worlds)
+        self.num_envs = int(num_envs)
         self.steps_override = steps
         self.rng = np.random.default_rng(seed)
         self.sim = None
+        self._renderers: Dict[int, object] = {}
         self._policy_overrides: Dict[str, object] = {}
-        self._build(seeds=[int(config.random_seed)] * self.n_worlds, noise_seed=seed)
+        self._build(seeds=[int(config.random_seed)] * self.num_envs, noise_seed=seed)
         groups = self.controller.groups
         if learn is None:
             learn = [g.name for g in groups if g.policy.trainable and not g.policy.ready and g.size]
@@ -96,7 +99,7 @@ class RobotSimulation:
         self.evaluation = create_evaluation(self.sim, ev_args) if ev_args is not None else None
         if self.evaluation is not None:
             self.sim.add_callback(self.evaluation)
-        self._returns = {g.name: np.zeros((self.n_worlds, g.size)) for g in ctrl.groups}
+        self._returns = {g.name: np.zeros((self.num_envs, g.size)) for g in ctrl.groups}
 
     @property
     def controller(self):
@@ -124,11 +127,15 @@ class RobotSimulation:
     def group_size(self, name: str) -> int:
         return self.group(name).size
 
-    def observation_space(self):
+    @cached_property
+    def single_observation_space(self):
+        """What one robot observes, as a Gymnasium space."""
         import gymnasium as gym
         return gym.spaces.Box(-np.inf, np.inf, (self.n_inputs,), np.float32)
 
-    def action_space(self):
+    @cached_property
+    def single_action_space(self):
+        """What one robot decides, as a Gymnasium space."""
         import gymnasium as gym
         return gym.spaces.Box(-1.0, 1.0, (self.n_outputs,), np.float32)
 
@@ -139,14 +146,21 @@ class RobotSimulation:
         self.controller.set_policy(name, policy)
 
     # -- episodes ----------------------------------------------------------------------------
-    def reset(self, seeds: Optional[Sequence[int]] = None) -> Dict[str, np.ndarray]:
-        """Start a new episode in every world; returns the observations of the learning groups."""
-        if seeds is None:
-            seeds = self.rng.integers(0, 2 ** 62, size=self.n_worlds)
-        self._build(seeds=list(seeds), noise_seed=int(self.rng.integers(0, 2 ** 31)))
+    def reset(self, seed: Union[int, Sequence[Optional[int]], None] = None):
+        """Start a new episode in every world. Returns ``(obs, infos)``, the observations of the learning groups and
+        an empty dict. One ``seed`` decides this episode and all that follow; a list gives each world its own."""
+        if seed is not None and np.ndim(seed) == 0:
+            self.rng, seed = np.random.default_rng(int(seed)), None
+        if seed is None:
+            seed = [None] * self.num_envs
+        elif len(seed) != self.num_envs:
+            raise ValueError(f"There are {self.num_envs} worlds and {len(seed)} seeds")
+        drawn = self.rng.integers(0, 2 ** 62, size=self.num_envs)
+        self._build(seeds=[int(d if s is None else s) for s, d in zip(seed, drawn)],
+                    noise_seed=int(self.rng.integers(0, 2 ** 31)))
         self.t = 0
         self.sim.sense()
-        return self._observations()
+        return self._observations(), {}
 
     def _observations(self) -> Dict[str, np.ndarray]:
         obs = self.controller.observe().astype(np.float32)
@@ -154,21 +168,22 @@ class RobotSimulation:
         return {name: obs[:, self.group(name).index] for name in self.learn}
 
     def active(self, name: str) -> np.ndarray:
-        """(worlds, group robots): False for robots that do not exist in a world."""
+        """(num_envs, group robots): False for robots that do not exist in a world."""
         return self.world.robot_active[:, self.group(name).index]
 
     def step(self, actions: Dict[str, np.ndarray]):
-        """Apply ``actions[group]`` (worlds, group robots, outputs) in [-1, 1] for every
+        """Apply ``actions[group]`` (num_envs, group robots, outputs) in [-1, 1] for every
         learning group and advance one step.
 
-        Returns ``(obs, rewards, done, info)``: observations and rewards per learning group,
-        ``done`` (True when the episode has reached its last step) and ``info`` with
-        ``fitness`` (the experiment's fitness per world, at the end of an episode) and
-        ``returns`` (summed rewards per group).
+        Returns ``(obs, rewards, terminations, truncations, infos)``. The first three are dicts with an
+        array (num_envs, group robots...) per learning group. ``terminations`` marks the robots that were
+        taken out of their world. ``truncations`` (num_envs,) is True at the last step of the episode,
+        when ``infos`` has ``fitness`` (the experiment's fitness per world) and ``returns`` (the summed
+        rewards of every group).
         """
         ctrl = self.controller
         for name in self.learn:
-            a = np.asarray(actions[name], dtype=float).reshape(self.n_worlds, self.group_size(name), self.n_outputs)
+            a = np.asarray(actions[name], dtype=float).reshape(self.num_envs, self.group_size(name), self.n_outputs)
             ctrl.set_actions(name, np.clip((a + 1.0) * 0.5, 0.0, 1.0))
         ctrl.control_step()
         alive = self.world.robot_active.copy()
@@ -186,16 +201,20 @@ class RobotSimulation:
         if done:
             self.episode += 1
             if self.evaluation is not None:
-                self.last_fitness = np.asarray(self.evaluation.get_fitness(), dtype=float).copy()
+                self.last_fitness = np.asarray(self.evaluation.fitness(), dtype=float).copy()
                 info["fitness"] = self.last_fitness
             self.last_returns = {k: v.copy() for k, v in self._returns.items()}
             info["returns"] = self.last_returns
-        else:
-            self.sim.sense()
-        obs = self._observations() if not done else self._final_observations()
-        return obs, rewards, done, info
-
-    def _final_observations(self) -> Dict[str, np.ndarray]:
-        # observation of the state the episode ended in (used to bootstrap at the time limit)
+        # after the last step, this is the state the episode ended in (used to bootstrap at the time limit)
         self.sim.sense()
-        return self._observations()
+        gone = {name: ~self.active(name) for name in self.learn}
+        return self._observations(), rewards, gone, np.full(self.num_envs, done), info
+
+    # -- pictures ------------------------------------------------------------------------------
+    def render(self, world: int = 0) -> np.ndarray:
+        """The state of one world as a picture: an array (height, width, 3) of bytes."""
+        from ..viewer import Renderer
+        picture = self._renderers.get(world)
+        if picture is None or picture.sim is not self.sim:
+            picture = self._renderers[world] = Renderer(self.sim, self.evaluation, world=world)
+        return picture.frame()

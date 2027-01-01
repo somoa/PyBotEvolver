@@ -13,6 +13,8 @@ pybotevolver info path/to/experiment.conf      # check what was recognised
 What is understood as is:
 
 * the `--section key=value` syntax, `+` merges, nested parentheses and trailing commas,
+* the setting names of JBotEvolver, in any mixture of upper and lower case: `numberOfRobots` is read as `num_robots`
+  and `samples` as `episodes` ([list](migration.md#settings)),
 * full Java class names (`simulation.robot.sensors.SimpleNestSensor`),
 * the `Simple...Sensor` names (mapped to the current sensor),
 * unknown `...NNInput` classes (they become `SensorNNInput`, which reads all of a sensor's values),
@@ -29,18 +31,18 @@ JBotEvolver computed distances and sigmoids with fast approximations (jafama's
 `sqrtQuick` and `expQuick`), and controllers evolved there learned to rely on them. Add
 
 ```text
---simulator javamath=1
+--simulator java_math=1
 ```
 
 to reproduce them exactly. With it, sensor readings and network outputs match the Java
 simulator bit for bit. Measured on controllers evolved by JBotEvolver:
 
-| Controller | Java, 100 samples | PyBotEvolver, `javamath=1` |
+| Controller | Java, 100 samples | PyBotEvolver, `java_math=1` |
 |---|---|---|
 | gotoNest | 712.9 | 708.2 |
 | forage | 3.24 | 3.38 |
 
-`javamath=1` runs at about half speed, so use it only for Java-evolved controllers.
+`java_math=1` runs at about half speed, so use it only for Java-evolved controllers.
 New evolutions do not need it.
 
 ## Differences

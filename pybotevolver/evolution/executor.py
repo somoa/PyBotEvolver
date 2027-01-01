@@ -34,8 +34,8 @@ def evaluate_worlds(config: Config, genomes: np.ndarray, seeds: Sequence[int], s
         how = create_behaviour(sim, behaviour_args(config))
         sim.add_callback(how)
     sim.run()
-    fitness = np.asarray(ev.get_fitness(), dtype=float)
-    return np.column_stack([fitness, how.get_behaviour()]) if behaviour else fitness
+    fitness = np.asarray(ev.fitness(), dtype=float)
+    return np.column_stack([fitness, how.behaviour()]) if behaviour else fitness
 
 
 def _worker(payload):
@@ -58,7 +58,7 @@ class TaskExecutor:
 
     def __init__(self, args: Optional[Args] = None):
         self.args = args or Args()
-        self.max_batch = self.args.int("maxbatch", 4096)
+        self.max_batch = self.args.int("max_batch", 4096)
 
     def _make_batches(self, genomes, seeds, n_parts):
         K, S = len(genomes), len(seeds)
@@ -113,7 +113,7 @@ class ParallelTaskExecutor(TaskExecutor):
 
     def _get_pool(self, config) -> ProcessPoolExecutor:
         if self._pool is None:
-            method = self.args.str("startmethod") or os.environ.get("PYBOTEVOLVER_START_METHOD") or "fork"
+            method = self.args.str("start_method") or os.environ.get("PYBOTEVOLVER_START_METHOD") or "fork"
             if method not in mp.get_all_start_methods():
                 method = None
             if method == "fork":

@@ -23,12 +23,12 @@ class CornerSensor(LightTypeSensor):
     def targets(self):
         w = self.world
         corners = np.array([[-1, -1], [-1, 1], [1, -1], [1, 1]]) * [w.width / 2, w.height / 2]
-        places = np.broadcast_to(corners, (w.E, 4, 2))               # the same in every world
-        return places, np.ones((w.E, 4), dtype=bool)                 # all of them can be seen
+        places = np.broadcast_to(corners, (w.num_envs, 4, 2))               # the same in every world
+        return places, np.ones((w.num_envs, 4), dtype=bool)                 # all of them can be seen
 
 
 # the settings are those of the light sensor
-with_corners = with_sensor(experiment, "CornerSensor", range=3, numbersensors=8, angle=45)
+with_corners = with_sensor(experiment, "CornerSensor", range=3, num_sensors=8, angle=45)
 
 
 def to_a_corner(me):

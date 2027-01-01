@@ -30,8 +30,8 @@ The experiment is an ordinary one, with two differences:
 --controllers classname=PolicyController, network=(inputs=auto, outputs=auto),
     policy=(classname=SB3Policy, algorithm=PPO)
 
---rl trainer=sb3, algorithm=PPO, timesteps=300000, worlds=32,
-    hidden=64;64, learningrate=0.0003,
+--rl trainer=sb3, algorithm=PPO, timesteps=300000, num_envs=32,
+    hidden=64;64, learning_rate=0.0003,
     sb3=(n_steps=200, batch_size=1600, n_epochs=10, gamma=0.995, ent_coef=0.0)
 ```
 
@@ -58,7 +58,7 @@ examples/forage.conf` works as it is (with the default `--rl` settings).
 * **Rewards** are the fitness gained during the step, so the rewards of an episode add up
   to the fitness that evolution would see, and every task written for evolution can be
   learned. See [Rewards](#rewards).
-* Many worlds run side by side (`worlds=32`), and every robot of a learning group in every
+* Many worlds run side by side (`num_envs=32`), and every robot of a learning group in every
   world is one agent. The agents of a group share one policy, as robots share a genome in
   evolution. One simulation step gives `worlds x robots` transitions.
 * Episodes have the experiment's `steps` and all end together. They are reported as
@@ -79,7 +79,7 @@ away from it; both learn at once:
         avoiders=(robots=rest, color=blue, reward=(classname=PhotophobiaEvaluationFunction))
     )
 
---rl trainer=multigroup, timesteps=2000000, worlds=32
+--rl trainer=multigroup, timesteps=2000000, num_envs=32
 ```
 
 Groups can mix kinds of controller: one group can keep an evolved network
@@ -107,10 +107,10 @@ what they do with them.
 | `trainer` | auto | See above |
 | `algorithm` | PPO | Stable-Baselines3 algorithm (`sb3` and `alternating`) |
 | `timesteps` | 100000 | Training length, in robot-steps of all learning groups |
-| `worlds` | 16 | Worlds simulated in parallel |
+| `num_envs` | 16 | Worlds simulated in parallel |
 | `hidden` | 64;64 | Hidden layers of the policy and value networks |
 | `activation` | tanh | tanh, relu or elu |
-| `learningrate`, `gamma` | algorithm default | Learning rate and discount factor |
+| `learning_rate`, `gamma` | algorithm default | Learning rate and discount factor |
 | `sb3=(...)` | | Any other argument of the Stable-Baselines3 algorithm, e.g. `sb3=(n_steps=200, batch_size=1600, ent_coef=0.01)` |
 | `ppo=(...)` | | Arguments of the `multigroup` trainer: `n_steps` (200), `batch_size` (4096), `n_epochs` (10), `gamma` (0.99), `gae_lambda` (0.95), `clip_range` (0.2), `ent_coef` (0), `vf_coef` (0.5), `log_std` (−0.5 initial log standard deviation), `normalize` (True: normalise observations) |
 | `rounds` | 10 | Rounds of the `alternating` trainer |
@@ -149,7 +149,7 @@ experiment's `--evaluation`.
 |---|---|---|
 | `classname` | the `--evaluation` | An evaluation function (its own keys go alongside), or a reward class |
 | `mode` | delta | `delta`: fitness gained in each step. `final`: nothing until the last step, then the whole fitness (for tasks where only the end counts) |
-| `sharing` | auto | `team`: every robot gets the gain of its world's fitness. `robot`: each robot gets the gain of its own fitness, for evaluation functions that score robots separately (`get_robot_fitness()`, e.g. the phototaxis functions). `auto`: `robot` when possible. |
+| `sharing` | auto | `team`: every robot gets the gain of its world's fitness. `robot`: each robot gets the gain of its own fitness, for evaluation functions that score robots separately (`robot_fitness()`, e.g. the phototaxis functions). `auto`: `robot` when possible. |
 | `scale` | 1 | Multiplies the reward |
 
 Fitness functions that only count rare events (such as prey delivered) give sparse
@@ -174,25 +174,73 @@ class StayStillReward(RewardFunction):
 
 ## From Python
 
+The same training as `pybotevolver train-rl`, from Python:
+
+```python
+import pybotevolver as pb
+
+result = pb.train("examples/phototaxis_rl.conf", timesteps=300_000, output="runs/phototaxis_rl")
+print(result.evaluate(episodes=100).mean())
+result.plot()
+```
+
+`result.model` is the trained model. [Python API](python-api.md#train) has the other arguments and results. An experiment without an
+`--rl` section, written for evolution, can learn too: `pb.train(cfg, method="rl")`.
+
+### With Gymnasium
+
+`import pybotevolver.rl` tells Gymnasium about these tasks:
+
+| Task | The robots must |
+|---|---|
+| `pybotevolver/Phototaxis-v0` | Drive to a light (1 robot) |
+| `pybotevolver/Aggregation-v0` | Gather (5 robots) |
+| `pybotevolver/Foraging-v0` | Find prey and carry it to the nest (3 robots) |
+| `pybotevolver/Experiment-v0` | Do any experiment of yours: `experiment="my.conf"`, or an [`Experiment`](python-api.md#write-an-experiment-in-python) |
+
+```python
+import gymnasium as gym
+import pybotevolver.rl
+
+env = gym.make("pybotevolver/Phototaxis-v0", render_mode="rgb_array")
+observation, info = env.reset(seed=1)
+observation, reward, terminated, truncated, info = env.step(env.action_space.sample())
+picture = env.render()                      # (height, width, 3)
+
+envs = gym.make_vec("pybotevolver/Aggregation-v0", num_envs=64, num_robots=8)
+observations, infos = envs.reset(seed=1)    # (64, values)
+```
+
+`make_vec` simulates all worlds together, which is far faster than many copies of `make`. All three `autoreset_mode`s of
+Gymnasium work. One agent controls all the robots of a world: it gets their inputs, and gives their outputs, one robot after
+the other.
+
+### With Stable-Baselines3
+
+Here every robot is an agent of its own, and all of them share one policy:
+
 ```python
 from stable_baselines3 import PPO
 from pybotevolver import load_config
 from pybotevolver.rl import RobotVecEnv
 
 cfg = load_config("examples/phototaxis_rl.conf")
-env = RobotVecEnv(cfg, worlds=32)                 # 32 worlds x 1 robot = 32 environments
+env = RobotVecEnv(cfg, num_worlds=32)                 # 32 worlds x 1 robot = 32 environments
 model = PPO("MlpPolicy", env, n_steps=200, batch_size=1600, verbose=1)
 model.learn(total_timesteps=300_000)
 model.save("phototaxis_ppo.zip")
 ```
 
-Or the whole pipeline, with the output folder: `pybotevolver.rl.train_rl(cfg)`.
+### All the classes
+
+Each takes an experiment or the name of its file.
 
 | Class | Interface | Use |
 |---|---|---|
-| `RobotSimulation` | `reset()`, `step({group: actions})` with arrays (worlds, robots, ...) | The engine below the others; NumPy only |
+| `RobotSimulation` | `reset(seed)`, `step({group: actions})` with Gymnasium's results, as arrays (worlds, robots, ...) for each group | The engine below the others; NumPy only |
 | `RobotVecEnv` | Stable-Baselines3 `VecEnv`, one group | Fast training with Stable-Baselines3 |
 | `RobotEnv` | `gymnasium.Env`, one world | Any single-agent library. One agent controls all robots of a group (their inputs and outputs one after the other) |
+| `RobotVectorEnv` | Gymnasium `VectorEnv`, `num_envs` worlds | Libraries that train on many environments at once |
 | `RobotParallelEnv` | PettingZoo `ParallelEnv`, one world | Multi-agent libraries; one agent per robot, named `<group>_<robot>` |
 | `MultiGroupPPO` | `learn(timesteps)`, `save(group, path)` | Simultaneous training of several groups |
 
@@ -208,7 +256,7 @@ that is being trained elsewhere, call
 
 ## Tips
 
-* More `worlds` give more experience per step and are nearly free up to a few dozen;
+* More worlds (`num_envs`) give more experience per step and are nearly free up to a few dozen;
   scale `batch_size` and `n_steps` with them.
 * Policies have no memory, unlike CTRNNs. For tasks that need memory, try
   `algorithm=RecurrentPPO` (sb3-contrib).

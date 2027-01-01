@@ -14,8 +14,8 @@ from pybotevolver.studio import train
 
 learned = train(experiment)
 learned.experiment.save("my-robots.conf")
-np.save("my-robots.npy", learned.genome)
-print(len(learned.genome), "weights saved")
+np.save("my-robots.npy", learned.best_genome)
+print(len(learned.best_genome), "weights saved")
 
 # %%
 from pybotevolver import load_config

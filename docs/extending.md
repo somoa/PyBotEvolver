@@ -34,8 +34,8 @@ class MySensor(Sensor): ...
 ## How the simulation is organised
 
 PyBotEvolver simulates many worlds at once. All state lives in one `World` object, in
-arrays whose first axis is the world (`E` worlds) and whose second is the robot
-(`N` robots) or object. Your code should work on whole arrays with NumPy instead of
+arrays whose first axis is the world (`E` worlds in the table, `world.num_envs` in code) and whose second is the robot
+(`N`, `world.num_robots`) or object. Your code should work on whole arrays with NumPy instead of
 looping over robots. That is what keeps it fast.
 
 | Array | Shape | Meaning |
@@ -59,7 +59,7 @@ looping over robots. That is what keeps it fast.
 | `walls` | (E, W, 4) | Walls as centre x, centre y, width, height |
 | `obstacles` | (E, O, 4) | 3D spheres as x, y, z, radius |
 | `stats` | dict of (E,) arrays | Counters kept by the environment, such as `foraged` |
-| `E`, `N`, `P`, `steps`, `time`, `dt`, `width`, `height`, `dims`, `ceiling` | | Sizes and settings |
+| `num_envs`, `num_robots`, `num_prey`, `steps`, `time`, `dt`, `width`, `height`, `dims`, `ceiling` | | Sizes and settings |
 | `rng` | numpy Generator | For in-run noise |
 | `per_world_uniform(shape)` | method | Random numbers drawn from each world's seed, for setting up worlds |
 
@@ -119,7 +119,7 @@ class CornerEnvironment(Environment):
         corner = np.floor(u * 4).astype(int)
         sx = np.where(corner % 2 == 0, -1, 1)
         sy = np.where(corner < 2, -1, 1)
-        offset = 0.25 * np.arange(w.N)            # line the robots up so they do not overlap
+        offset = 0.25 * np.arange(w.num_robots)            # line the robots up so they do not overlap
         w.robot_pos[..., 0] = sx[:, None] * (w.width / 2 - self.corner_margin - offset)
         w.robot_pos[..., 1] = sy[:, None] * (w.height / 2 - self.corner_margin)
         w.add_nests(np.zeros((1, 2)), 0.3)        # a nest at the centre, so NestSensor can see it
@@ -142,7 +142,7 @@ Useful helpers: `w.allocate_prey(n, radius)`, `w.add_nests(positions, radius)`,
 ## A new fitness function
 
 Subclass `EvaluationFunction`. `update` is called after every step. Add to
-`self.fitness`, an array with one value per world:
+`self.total`, an array with one value per world:
 
 ```python
 from pybotevolver.evolution.evaluation import EvaluationFunction
@@ -154,10 +154,10 @@ class GoToCentreEvaluationFunction(EvaluationFunction):
     def update(self, simulator):
         w = simulator.world
         near = (np.linalg.norm(w.robot_pos, axis=-1) < 0.3) & w.robot_active
-        self.fitness += (near.sum(-1) - 0.5 * (w.collided & w.robot_active).sum(-1)) / (w.N * w.steps)
+        self.total += (near.sum(-1) - 0.5 * (w.collided & w.robot_active).sum(-1)) / (w.num_robots * w.steps)
 ```
 
-To compute the fitness only at the end, override `get_fitness()` instead and read the
+To compute the fitness only at the end, override `fitness()` instead and read the
 environment's statistics, as `ForagingEvaluationFunction` does with
 `world.stats["foraged"]`.
 
@@ -165,13 +165,13 @@ Then use the new components in an experiment:
 
 ```text
 --plugins custom_task.py
---robots classname=DifferentialDriveRobot, numberofrobots=3,
+--robots classname=DifferentialDriveRobot, num_robots=3,
     sensors=(DistanceToCentreSensor_1=(classname=DistanceToCentreSensor, range=3, id=1),
-             NestSensor_2=(classname=NestSensor, range=4, numbersensors=4, id=2)),
+             NestSensor_2=(classname=NestSensor, range=4, num_sensors=4, id=2)),
     actuators=(TwoWheelActuator_1=(classname=TwoWheelActuator, id=1))
 --environment classname=CornerEnvironment, arena, width=3, height=3, steps=400
 --evaluation classname=GoToCentreEvaluationFunction
---population size=40, samples=3, generations=20
+--population size=40, episodes=3, generations=20
 ```
 
 ## A new actuator
@@ -187,7 +187,7 @@ from pybotevolver.controllers.nn_io import NNOutput
 class BrakeActuator(Actuator):
     def __init__(self, world, robot, aid, args):
         super().__init__(world, robot, aid, args)
-        self.brake = np.zeros((world.E, world.N), dtype=bool)
+        self.brake = np.zeros((world.num_envs, world.num_robots), dtype=bool)
 
     def apply(self):
         self.world.wheel[self.brake] = 0.0
@@ -224,7 +224,7 @@ class HoverEnvironment(Environment3D):
     """Robots must hover near a beacon at a random height."""
 
     def __init__(self, world, args):
-        super().__init__(world, args)                  # ceiling, numberofobstacles, ...
+        super().__init__(world, args)                  # ceiling, num_obstacles, ...
         world.boundary = args.float("boundary", 3.0)
 
     def setup(self):
@@ -257,10 +257,15 @@ my_loop = _maybe_jit(_my_loop_py)    # compiled once and cached
 Build a simulator directly and check the arrays:
 
 ```python
+import numpy as np
 from pybotevolver import load_config, make_simulator
-sim = make_simulator(load_config("examples/custom_task.conf"), seeds=[1, 2])
+sim = make_simulator(load_config("examples/custom_task.conf"), seed=[1, 2])
+sim.set_genomes(np.zeros(sim.genome_length))       # any weights will do
 sim.step()
 print(sim.robot.sensors[0].readings)
 ```
+
+In [Python experiments](python-api.md#write-an-experiment-in-python) a registered class needs no plugin file:
+`pb.Experiment(..., evaluation=GoToCentreEvaluationFunction)`.
 
 `pybotevolver view my.conf` before evolving shows the environment with a random controller.

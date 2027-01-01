@@ -10,12 +10,12 @@ from pybotevolver.cli import main
 from pybotevolver.comparison import stats, study, worker
 
 EVO = """--robots classname=DifferentialDriveRobot,
-    sensors=(LightTypeSensor_1=(classname=LightTypeSensor, range=5, numbersensors=4, angle=90, id=1)),
+    sensors=(LightTypeSensor_1=(classname=LightTypeSensor, range=5, num_sensors=4, angle=90, id=1)),
     actuators=(TwoWheelActuator_1=(classname=TwoWheelActuator, id=1))
 --controllers classname=NeuralNetworkController, network=(classname=Perceptron, inputs=auto, outputs=auto)
 --environment classname=PhototaxisEnvironment, arena=1, width=4, height=4, steps=20
 --evaluation classname=PhototaxisEvaluationFunction
---population classname=MuLambdaPopulation, size=10, samples=2, generations=4
+--population classname=MuLambdaPopulation, size=10, episodes=2, generations=4
 --random-seed 1"""
 
 
@@ -65,13 +65,13 @@ def test_split_method(text, parts):
 
 
 def test_same_experience_and_common_world():
-    other = evo("--population +size=10,samples=1\n--environment +steps=40\n--evaluation classname=PhotophobiaEvaluationFunction")
+    other = evo("--population +size=10,episodes=1\n--environment +steps=40\n--evaluation classname=PhotophobiaEvaluationFunction")
     (a, b), notes = study._prepare({"A": evo(), "B": other}, "same")
     assert a["planned"] == 10 * 2 * 20 * 4 == b["planned"]
     assert parse_conf_string(b["conf"])["--population"].int("generations") == 4        # 10 x 1 x 40 steps each
     test = parse_conf_string(b["test_conf"])
     assert test["--environment"].int("steps") == 20 and test["--evaluation"].classname() == "PhototaxisEvaluationFunction"
-    assert test["--population"].int("samples") == 1
+    assert test["--population"].int("episodes") == 1
     assert len(notes) == 1 and "another environment" in notes[0]
 
 
@@ -82,7 +82,7 @@ def test_nothing_to_train_is_said_at_once():
 
 
 def test_growing_samples_count_as_experience():
-    (m,), _ = study._prepare({"A": evo("--population +increasesamplesperindividual=1,startsamples=1,endsamples=3,samplespergeneration=1")}, None)
+    (m,), _ = study._prepare({"A": evo("--population +increase_episodes_per_individual=1,start_episodes=1,end_episodes=3,episodes_per_generation=1")}, None)
     assert m["planned"] == 10 * 20 * (1 + 2 + 3 + 3)
 
 
@@ -94,8 +94,8 @@ def test_picking_moments_to_test():
 # ------------------------------------------------------------------------------- whole comparisons
 def test_compare_continue_and_report(tmp_path, capsys):
     out = str(tmp_path / "with space" / "cmp")
-    methods = {"Plain": evo(), "CMA & <ES>": evo("--population classname=CMAESPopulation, size=5, samples=2, generations=8")}
-    res = compare(methods, out, runs=2, samples=6, points=2, jobs=2, quiet=True)
+    methods = {"Plain": evo(), "CMA & <ES>": evo("--population classname=CMAESPopulation, size=5, episodes=2, generations=8")}
+    res = compare(methods, out, runs=2, episodes=6, points=2, jobs=2, quiet=True)
     assert [m.trials.shape for m in res.methods] == [(2, 6)] * 2
     assert res["Plain"].experience.tolist() == [1600, 1600]
     assert any("at least 4 runs" in w for w in res.warnings())
@@ -104,10 +104,10 @@ def test_compare_continue_and_report(tmp_path, capsys):
     # one more run of each keeps the old ones; the same seeds give the same scores
     mark = os.path.join(res["Plain"].folders[0], "result.json")
     os.utime(mark, (1, 1))
-    res = compare(methods, out, runs=3, samples=6, points=2, jobs=2, quiet=True)
+    res = compare(methods, out, runs=3, episodes=6, points=2, jobs=2, quiet=True)
     assert os.path.getmtime(mark) == 1 and len(res["Plain"].scores) == 3
     assert np.array_equal(res["Plain"].scores[:2], before)
-    again = compare({"Plain": evo()}, str(tmp_path / "again"), runs=1, samples=6, points=2, quiet=True)
+    again = compare({"Plain": evo()}, str(tmp_path / "again"), runs=1, episodes=6, points=2, quiet=True)
     assert again["Plain"].scores[0] == before[0] and again.pairs() == []
 
     # the reported score is the one of the saved controller on the same layouts
@@ -124,7 +124,7 @@ def test_compare_continue_and_report(tmp_path, capsys):
     assert {"report.html", "final_scores.pdf", "learning_curves.png", "runs.csv", "layouts.csv", "pairs.csv", "summary.tex"} <= names
 
     with pytest.raises(ValueError, match="other settings"):
-        compare(dict(methods, Plain=evo("--population +size=12")), out, runs=3, samples=6, points=2, quiet=True)
+        compare(dict(methods, Plain=evo("--population +size=12")), out, runs=3, episodes=6, points=2, quiet=True)
     main(["compare", out])
     assert "3 runs" in capsys.readouterr().out
 
@@ -138,7 +138,7 @@ def test_failed_run_says_why(tmp_path):
 
 def test_stopping_early_reports_what_is_done(tmp_path):
     done = []
-    res = compare({"A": evo(), "B": evo()}, str(tmp_path), runs=3, samples=3, jobs=1, quiet=True,
+    res = compare({"A": evo(), "B": evo()}, str(tmp_path), runs=3, episodes=3, jobs=1, quiet=True,
                   on_run=lambda k, total: done.append(k), should_stop=lambda: len(done) == 3)
     assert sum(len(m.scores) for m in res.methods) == 3 and any("Not all runs" in w for w in res.warnings())
 
@@ -148,15 +148,15 @@ def test_evolution_against_deep_rl(tmp_path, kind):
     pytest.importorskip("stable_baselines3")
     from test_rl import TWO_GROUPS, cfg
     if kind == "sb3":
-        rl = evo("--rl trainer=sb3, worlds=2, hidden=8, timesteps=400, sb3=(n_steps=20, batch_size=40, n_epochs=1)")
+        rl = evo("--rl trainer=sb3, num_envs=2, hidden=8, timesteps=400, sb3=(n_steps=20, batch_size=40, n_epochs=1)")
         plain = evo()
     else:
         plain = cfg(n=4, steps=20, controllers="classname=NeuralNetworkController, network=(classname=Perceptron, inputs=auto, outputs=auto)")
         rl = cfg(n=4, steps=20, controllers=TWO_GROUPS)
-        plain["--population"] = "size=10, samples=1, generations=2"
-        rl["--rl"] = (f"trainer={kind}, rounds=2, worlds=2, hidden=8, timesteps=1600, "
+        plain["--population"] = "size=10, episodes=1, generations=2"
+        rl["--rl"] = (f"trainer={kind}, rounds=2, num_envs=2, hidden=8, timesteps=1600, "
                       "sb3=(n_steps=20, batch_size=40, n_epochs=1), ppo=(n_steps=20, batch_size=80, n_epochs=1)")
-    res = compare({"Evolution": plain, "Deep RL": rl}, str(tmp_path), runs=1, samples=4, points=4, quiet=True)
+    res = compare({"Evolution": plain, "Deep RL": rl}, str(tmp_path), runs=1, episodes=4, points=4, quiet=True)
     m = res["Deep RL"]
     assert m.kind == "rl" and m.trials.shape == (1, 4)
     xs = m.results[0]["experience"]

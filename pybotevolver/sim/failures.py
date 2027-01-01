@@ -14,7 +14,7 @@ from ..config import Args
 from .sensors import DoubleParameterSensor
 from .world import World
 
-KEYS = ("robots", "sensors", "sensorids", "among", "start", "end")
+KEYS = ("robots", "sensors", "sensor_ids", "among", "start", "end")
 
 
 def parse_amount(text, name: str = "robots"):
@@ -48,11 +48,11 @@ class Failures:
         end = args.float("end", start)
         if not 0 <= start <= end <= 1:
             raise ValueError("--failures start and end are shares of the trial: 0 <= start <= end <= 1")
-        ids = [int(x) for x in (args.str("sensorids") or "").replace(",", ";").split(";") if x.strip()]
+        ids = [int(x) for x in (args.str("sensor_ids") or "").replace(",", ";").split(";") if x.strip()]
         self.sensors = ([robot.sensor_with_id(i) for i in ids] if ids else
                         [s for s in robot.sensors if not isinstance(s, DoubleParameterSensor)])
 
-        E, N = world.E, world.N
+        E, N = world.num_envs, world.num_robots
         may = world.robot_active.copy()
         if args.str("among"):
             from ..controllers.policies import parse_robot_selection

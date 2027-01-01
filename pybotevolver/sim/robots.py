@@ -23,6 +23,9 @@ COLORS = {
 class Robot:
     """Base robot: circular body, sensors and actuators, no locomotion."""
 
+    #: the actuators that move it, which an experiment written in Python need not name
+    motors: tuple = ()
+
     def __init__(self, world: World, args: Args):
         self.world = world
         self.args = args
@@ -37,16 +40,16 @@ class Robot:
         self.orientation = np.radians(args.float("orientation", 0.0))
         self.color = COLORS.get((args.str("color", "black") or "black").lower(), (0, 0, 0))
         self.team = args.int("team", 1)
-        self.ignore_disabled_sensors = args.bool("ignoredisabledsensors")
-        self.special_wall_collisions = args.bool("specialwallcollisions")
-        self.ignore_robot_collisions = args.bool("ignorerobottorobotcollisions")
+        self.ignore_disabled_sensors = args.bool("ignore_disabled_sensors")
+        self.special_wall_collisions = args.bool("special_wall_collisions")
+        self.ignore_robot_collisions = args.bool("ignore_robot_collisions")
         self.sensors: List = []
         self.actuators: List = []
 
         # number of robots per world (with the Java randomisation options)
-        n = args.int("numberofrobots", 1)
-        variable = args.bool("variablenumber")
-        randomize_number = args.str("randomizenumber")
+        n = args.int("num_robots", 1)
+        variable = args.bool("variable_number")
+        randomize_number = args.str("randomize_number")
         randomize = args.int("randomize", 0)
         if randomize_number:
             choices = [int(x) for x in randomize_number.split(",") if x]
@@ -54,7 +57,7 @@ class Robot:
         else:
             n_max = n + max(randomize, 0)
         world.allocate_robots(n_max, radius)
-        counts = np.full(world.E, n, dtype=np.int64)
+        counts = np.full(world.num_envs, n, dtype=np.int64)
         if variable or randomize_number or randomize:
             u = world.per_world_uniform(2)
             if variable:
@@ -140,7 +143,10 @@ class Robot:
 
 @register("robot")
 class DifferentialDriveRobot(Robot):
-    #: default ``maxspeed`` of the TwoWheelActuator, m/s
+    """A round robot with two wheels."""
+
+    motors = ("TwoWheelActuator",)
+    #: default ``max_speed`` of the TwoWheelActuator, m/s
     max_wheel_speed = 0.1
     #: how far the wheel axle sits behind the centre of the body, in metres
     axle_offset = 0.0
@@ -148,8 +154,8 @@ class DifferentialDriveRobot(Robot):
     def __init__(self, world: World, args: Args):
         super().__init__(world, args)
         self.wheel_diameter = 0.05
-        self.distance_wheels = args.float("distancewheels", self.diameter)
-        self.axle_offset = args.float("axleoffset", self.axle_offset)
+        self.distance_wheels = args.float("distance_wheels", self.diameter)
+        self.axle_offset = args.float("axle_offset", self.axle_offset)
 
     def move(self) -> None:
         w = self.world

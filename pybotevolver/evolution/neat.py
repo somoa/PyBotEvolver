@@ -150,15 +150,15 @@ class NEATPopulation(Population):
 
     def __init__(self, args, genome_length):
         super().__init__(args, genome_length)
-        self.sigma = args.float("mutationsigma", 1.0)
-        self.add_neuron = args.float("addneuron", 0.1)
-        self.add_link = args.float("addconnection", 0.2)
-        self.enable = args.float("enableconnection", 0.02)
-        self.crossover = args.float("crossoverrate", 0.75)
+        self.sigma = args.float("mutation_sigma", 1.0)
+        self.add_neuron = args.float("add_neuron", 0.1)
+        self.add_link = args.float("add_connection", 0.2)
+        self.enable = args.float("enable_connection", 0.02)
+        self.crossover = args.float("crossover_rate", 0.75)
         self.survival = args.float("survival", 0.2)
         self.target = args.int("species", 8)
         self.stagnation = args.int("stagnation", 15)
-        self.weight_difference = args.float("weightdifference", 0.4)
+        self.weight_difference = args.float("weight_difference", 0.4)
         self.recurrent = not args.flag_is_false("recurrent")
         if self.size < 2 or self.target < 1:
             raise ValueError("NEAT needs at least 2 genomes and 1 species")

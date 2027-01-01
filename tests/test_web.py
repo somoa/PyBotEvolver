@@ -20,7 +20,7 @@ TINY = dict(evolution=dict(population=10, generations=5, samples=1), rl=dict(exp
 
 # ------------------------------------------------------------------------------- library parts
 def scored(robots, positions, evaluation, extra=""):
-    cfg = parse_conf_string(f"""--robots classname=DifferentialDriveRobot, numberofrobots={robots}
+    cfg = parse_conf_string(f"""--robots classname=DifferentialDriveRobot, num_robots={robots}
         --controllers classname=DummyController
         --environment classname=ScatteredEnvironment, width=4, height=4, steps=1 {extra}
         --evaluation classname={evaluation}""")
@@ -32,10 +32,10 @@ def scored(robots, positions, evaluation, extra=""):
 
 
 def test_scattered_robots_depend_on_the_seed_only():
-    cfg = parse_conf_string("""--robots classname=DifferentialDriveRobot, numberofrobots=6
+    cfg = parse_conf_string("""--robots classname=DifferentialDriveRobot, num_robots=6
         --controllers classname=DummyController
         --environment classname=ScatteredEnvironment, width=4, height=2, margin=0.3""")
-    a, b = make_simulator(cfg, seeds=[1, 2, 1]), make_simulator(cfg, seeds=[1])
+    a, b = make_simulator(cfg, seed=[1, 2, 1]), make_simulator(cfg, seed=1)
     assert np.array_equal(a.world.robot_pos[0], a.world.robot_pos[2])
     assert np.array_equal(a.world.robot_pos[0], b.world.robot_pos[0])
     assert not np.allclose(a.world.robot_pos[0], a.world.robot_pos[1])
@@ -43,13 +43,13 @@ def test_scattered_robots_depend_on_the_seed_only():
 
 
 def test_aggregation_is_one_when_touching_and_zero_when_far():
-    assert scored(2, [[0, 0], [0.1, 0]], "AggregationEvaluationFunction").get_fitness()[0] == pytest.approx(1)
-    assert scored(2, [[-1.5, 0], [1.5, 0]], "AggregationEvaluationFunction").get_fitness()[0] == 0
+    assert scored(2, [[0, 0], [0.1, 0]], "AggregationEvaluationFunction").fitness()[0] == pytest.approx(1)
+    assert scored(2, [[-1.5, 0], [1.5, 0]], "AggregationEvaluationFunction").fitness()[0] == 0
 
 
 def test_coverage_counts_overlaps_once():
-    apart = scored(2, [[-1, 0], [1, 0]], "CoverageEvaluationFunction, radius=0.6, cell=0.05").get_fitness()[0]
-    together = scored(2, [[0, 0], [0, 0]], "CoverageEvaluationFunction, radius=0.6, cell=0.05").get_fitness()[0]
+    apart = scored(2, [[-1, 0], [1, 0]], "CoverageEvaluationFunction, radius=0.6, cell=0.05").fitness()[0]
+    together = scored(2, [[0, 0], [0, 0]], "CoverageEvaluationFunction, radius=0.6, cell=0.05").fitness()[0]
     assert apart == pytest.approx(1, abs=0.02) and together == pytest.approx(0.5, abs=0.02)
 
 
@@ -68,7 +68,7 @@ def test_compiled_kernels_match_numpy(monkeypatch):
         w = World(E, range(E))
         w.allocate_robots(N, .05)
         w.robot_pos[:], w.robot_ori[:], w.walls, w.wall_active = pos, pos[..., 0] * 3, walls, on
-        s = sensors.WallRaySensor(w, None, 1, Args("range=1.5,numbersensors=4,numberofrays=5,cutoffangle=60"))
+        s = sensors.WallRaySensor(w, None, 1, Args("range=1.5,num_sensors=4,num_rays=5,cutoff_angle=60"))
         s.update()
         cells = np.stack(np.meshgrid(np.linspace(-2, 2, 9), np.linspace(-2, 2, 9)), -1).reshape(-1, 2)
         return (*collisions._wall_resolve(pos.copy(), .05, walls, on, active), s.readings,
@@ -83,20 +83,20 @@ def test_compiled_kernels_match_numpy(monkeypatch):
 
 
 def test_guided_foraging_pays_only_for_deliveries():
-    cfg = parse_conf_string("""--robots classname=DifferentialDriveRobot, numberofrobots=2
+    cfg = parse_conf_string("""--robots classname=DifferentialDriveRobot, num_robots=2
         --controllers classname=DummyController
-        --environment classname=RoundForageEnvironment, numberofpreys=3, steps=9
+        --environment classname=RoundForageEnvironment, num_prey=3, steps=9
         --evaluation classname=GuidedForagingEvaluationFunction""")
     sim = make_simulator(cfg)
     w, ev = sim.world, create_evaluation(sim, cfg["--evaluation"])
     w.robot_pos[0] = [[1.0, 0], [0.1, 0]]
     w.carrying[0] = [0, 1]
     ev.update(sim)
-    assert ev.get_robot_fitness()[0] == pytest.approx([0.2 + 0.5 * 0.5, 0.2 + 0.5 * 0.95])
+    assert ev.robot_fitness()[0] == pytest.approx([0.2 + 0.5 * 0.5, 0.2 + 0.5 * 0.95])
     w.carrying[0] = -1                 # robot 0 drops its prey outside, robot 1 in the nest
     w.stats["foraged"][:] = 1
     ev.update(sim)
-    assert ev.get_robot_fitness()[0] == pytest.approx([0, 1])
+    assert ev.robot_fitness()[0] == pytest.approx([0, 1])
 
 
 # ------------------------------------------------------------------------------- settings
@@ -154,8 +154,8 @@ def test_navigation_scores_every_robot():
     setup = tasks.clean_setup(dict(task="cross", robot="crazyflie"))
     sim, ev = replay._simulator(*replay.untrained(setup), [1, 2], None)
     sim.run()
-    each = ev.get_robot_fitness()
-    assert each.shape == (2, 3) and np.allclose(each.mean(-1), ev.get_fitness()) and np.ptp(each) > 0
+    each = ev.robot_fitness()
+    assert each.shape == (2, 3) and np.allclose(each.mean(-1), ev.fitness()) and np.ptp(each) > 0
 
 
 def test_guided_foraging_measures_height_in_3d():
@@ -167,7 +167,7 @@ def test_guided_foraging_measures_height_in_3d():
     w, env = sim.world, sim.environment
     w.robot_pos[0], w.robot_z[0], w.carrying[0] = 0, [env.nest_height, env.nest_height + 1, 0.1], [0, 1, -1]
     ev.update(sim)
-    assert ev.get_robot_fitness()[0] == pytest.approx([0.7, 0.2 + 0.5 * (1 - 1 / env.forage_limit), 0])
+    assert ev.robot_fitness()[0] == pytest.approx([0.7, 0.2 + 0.5 * (1 - 1 / env.forage_limit), 0])
 
 
 @pytest.mark.parametrize("bad", [
@@ -257,7 +257,7 @@ def test_train_watch_and_test(client, method, controllers, robot):
     assert client.status(f"/api/runs/{rid}/test?checkpoint={ks[-1]}&stopped=-1") == 400
     assert client.status(f"/api/runs/{rid}/replay?checkpoint=999") == 404
     conf = parse_conf_string(client(f"/api/runs/{rid}/experiment", raw=True))
-    assert conf["--robots"].int("numberofrobots") == 4
+    assert conf["--robots"].int("num_robots") == 4
 
 
 @pytest.mark.parametrize("selection", ["best", "tournament", "cma", "neat", "novelty", "map"])
@@ -301,7 +301,7 @@ def test_settings_that_depend_on_others():
             assert set(values) <= {o["value"] for o in params[key]["options"]}
     assert set(tasks.POPULATIONS) == {o["value"] for o in params["selection"]["options"]}
     conf = tasks.build_config(tasks.clean_setup(dict(task="light", training=dict(selection="neat", growth=2, network="mlp"))))
-    assert "GraphNetwork" in conf.to_conf() and conf["--population"].float("addneuron") == pytest.approx(0.2)
+    assert "GraphNetwork" in conf.to_conf() and conf["--population"].float("add_neuron") == pytest.approx(0.2)
 
 
 def test_queue_stop_and_ownership(client, server):

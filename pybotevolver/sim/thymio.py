@@ -42,7 +42,7 @@ class Thymio2Robot(DifferentialDriveRobot):
         if "radius" not in args and "diameter" not in args:
             args.set("radius", str(RADIUS))
         super().__init__(world, args)
-        self.distance_wheels = args.float("distancewheels", DISTANCE_WHEELS)
+        self.distance_wheels = args.float("distance_wheels", DISTANCE_WHEELS)
 
 
 # ----------------------------------------------------------------------------- sensors
@@ -157,12 +157,12 @@ class ThymioProximitySensor(ConeTypeSensor):
         super().__init__(world, robot, sid, args)
         self.angles = self.ANGLES
         self.n_values = self.nn_values = len(self.ANGLES)
-        self.rays = max(3, args.int("numberofrays", 5) | 1)  # odd, so that one points straight ahead
-        self.readings = np.zeros((world.E, world.N, self.n_values))
+        self.rays = max(3, args.int("num_rays", 5) | 1)  # odd, so that one points straight ahead
+        self.readings = np.zeros((world.num_envs, world.num_robots, self.n_values))
 
     def update(self) -> None:
         w = self.world
-        self.readings = np.zeros((w.E, w.N, self.n_values))
+        self.readings = np.zeros((w.num_envs, w.num_robots, self.n_values))
         _proximity(w.robot_pos, w.robot_ori, w.robot_active, float(w.robot_radius), self.PLACES, self.angles,
                    self.range, self.opening, self.rays, w.prey_pos, w.prey_enabled, float(w.prey_radius),
                    w.walls, w.wall_active, self.readings)
@@ -178,7 +178,7 @@ class ThymioGroundSensor(Sensor):
     def __init__(self, world: World, robot, sid: int, args: Args):
         super().__init__(world, robot, sid, args)
         self.n_values = self.nn_values = 2
-        self.readings = np.zeros((world.E, world.N, 2))
+        self.readings = np.zeros((world.num_envs, world.num_robots, 2))
 
     def update(self) -> None:
         w = self.world

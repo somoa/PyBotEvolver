@@ -13,7 +13,7 @@
 from pybotevolver.studio import evaluate, train
 
 changed = experiment.copy()
-changed["--population"].set("mutationrate", 0.4)
+changed["--population"].set("mutation_rate", 0.4)
 
 results = {"as it was": [], "more mutation": []}
 for label, idea in (("as it was", experiment), ("more mutation", changed)):

@@ -27,11 +27,11 @@ all of them score well (this is called domain randomisation):
 | Key | At `level=1` | Meaning |
 |---|---|---|
 | `level` | 1 | Scales all the settings below. 0 is a perfect robot, 2 doubles every flaw. |
-| `sensorgain` | 0.2 | Each sensor value is multiplied by its own factor, between 0.8 and 1.2 |
-| `sensoroffset` | 0.03 | A constant between −0.03 and 0.03 is added to each sensor value |
-| `sensornoise` | 0.03 | Random noise added to each value at every step (standard deviation) |
-| `sensorfailure` | 0 | Chance that a sensor value is dead for the whole trial and always 0. Not scaled by `level`. |
-| `motorgain` | 0.1 | Each wheel turns up to 10% faster or slower than asked |
+| `sensor_gain` | 0.2 | Each sensor value is multiplied by its own factor, between 0.8 and 1.2 |
+| `sensor_offset` | 0.03 | A constant between −0.03 and 0.03 is added to each sensor value |
+| `sensor_noise` | 0.03 | Random noise added to each value at every step (standard deviation) |
+| `sensor_failure` | 0 | Chance that a sensor value is dead for the whole trial and always 0. Not scaled by `level`. |
+| `motor_gain` | 0.1 | Each wheel turns up to 10% faster or slower than asked |
 | `wheelbase` | 0.05 | The distance between the wheels is up to 5% wrong, so turns are too fast or too slow |
 | `delay` | 1 | The robot reacts to sensor values that are up to this many steps old |
 
@@ -39,7 +39,7 @@ A key that you give yourself replaces the value that `level` would set. For exam
 `--variation level=1, delay=0` has all the flaws except the late reaction.
 
 The flaws work with every robot, sensor and task, for evolution and for
-[reinforcement learning](rl.md). `motorgain` and `wheelbase` need a robot with wheels. Sensors that
+[reinforcement learning](rl.md). `motor_gain` and `wheelbase` need a robot with wheels. Sensors that
 only say yes or no, such as `InNestSensor` and `ThymioGroundSensor`, have no gain, offset or noise.
 All genomes of a generation face the same flaws, so the comparison stays fair.
 
@@ -79,7 +79,7 @@ or A2C, or by the built-in multi-group trainer. Before writing the program, `exp
 network with the simulator's own on 50 random inputs.
 
 Make the real arena like the simulated one: same size, light-coloured walls, and a dark
-floor patch where the simulation has a nest (Thymio). For the e-puck2, set `maxspeed=0.14` in
+floor patch where the simulation has a nest (Thymio). For the e-puck2, set `max_speed=0.14` in
 `TwoWheelActuator`, because its own program does not go faster than 0.142 m/s.
 
 ## The export command

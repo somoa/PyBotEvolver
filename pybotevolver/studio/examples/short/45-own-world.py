@@ -25,10 +25,10 @@ class CirclingLight(Environment):
     def setup(self):
         super().setup()
         w = self.world
-        u = w.per_world_uniform(1 + w.N * 3)                # random numbers from the seed: the same seed, the same layout
+        u = w.per_world_uniform(1 + w.num_robots * 3)                # random numbers from the seed: the same seed, the same layout
         self.start = u[:, 0] * 2 * np.pi
         w.add_lights(self.light_now()[:, None], 0.1)        # one light in every world
-        robots = u[:, 1:].reshape(w.E, w.N, 3)
+        robots = u[:, 1:].reshape(w.num_envs, w.num_robots, 3)
         self.place_robots((robots[..., :2] - 0.5) * [w.width - 0.6, w.height - 0.6], robots[..., 2] * 2 * np.pi)
 
     def light_now(self):

@@ -29,7 +29,7 @@ class Sensor:
         self.args = args
         self.enabled = False
         self.n_values = 1
-        self.readings = np.zeros((world.E, world.N, 1))
+        self.readings = np.zeros((world.num_envs, world.num_robots, 1))
 
     def update(self) -> None:
         pass
@@ -46,7 +46,7 @@ class Sensor:
 
 
 class ConeTypeSensor(Sensor):
-    """Sensors with ``numbersensors`` cones spread around the robot."""
+    """Sensors with ``num_sensors`` cones spread around the robot."""
 
     #: whether the sensor has real cones in 3D worlds, one for each of ``elevations``. The others look
     #: at the world from above.
@@ -54,22 +54,22 @@ class ConeTypeSensor(Sensor):
 
     def __init__(self, world: World, robot, sid: int, args: Args):
         super().__init__(world, robot, sid, args)
-        n = args.int("numbersensors", 1)
+        n = args.int("num_sensors", 1)
         self.initial_range = args.float("range", 1.0)
         self.initial_opening = np.radians(args.float("angle", 90.0))
-        E = world.E
+        E = world.num_envs
         self.range = np.full(E, self.initial_range)
         self.cutoff = self.range.copy()
         self.opening = np.full(E, self.initial_opening)
-        self.evolvable_range = args.bool("evolvablerange") or args.bool("evolvable")
-        self.evolvable_angle = args.bool("evolvableangle") or args.bool("evolvable")
-        position = args.float("forcesensorposition", -1.0)
-        eyes_angle = args.int("eyesangle", 15)
+        self.evolvable_range = args.bool("evolvable_range") or args.bool("evolvable")
+        self.evolvable_angle = args.bool("evolvable_angle") or args.bool("evolvable")
+        position = args.float("force_sensor_position", -1.0)
+        eyes_angle = args.int("eyes_angle", 15)
         if args.bool("eyes"):
             angles = np.radians([eyes_angle, 360 - eyes_angle])
         elif args.bool("eyesfront&back"):
             angles = np.radians([0.0, 180.0])
-        elif args.bool("epucksensorsposition"):
+        elif args.bool("epuck_sensors_position"):
             angles = np.radians([17.0, 90.0, 270.0, 343.0])
         elif position < 0:
             angles = np.arange(n) * (2 * np.pi / n)
@@ -86,7 +86,7 @@ class ConeTypeSensor(Sensor):
             n = len(self.az3d)
             self.n_values = n
             self.nn_values = n
-        self.readings = np.zeros((E, world.N, n))
+        self.readings = np.zeros((E, world.num_robots, n))
 
     def number_extra_parameters(self) -> int:
         return int(self.evolvable_range) + int(self.evolvable_angle)
@@ -197,7 +197,7 @@ class TeamNestSensor(LightTypeSensor):
 class RobotSensor(LightTypeSensor):
     def targets(self):
         w = self.world
-        valid = w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
+        valid = w.robot_active[:, None, :] & ~np.eye(w.num_robots, dtype=bool)[None]
         return w.robot_pos, valid
 
     def targets_z(self):
@@ -216,12 +216,12 @@ class RobotRGBColorSensor(ConeTypeSensor):
         self.slices = self.n_values
         self.n_values = self.slices * (1 + sum(self.detect))
         self.nn_values = self.n_values
-        self.readings = np.zeros((world.E, world.N, self.n_values))
+        self.readings = np.zeros((world.num_envs, world.num_robots, self.n_values))
 
     def update(self) -> None:
         w = self.world
-        tgt = np.broadcast_to(w.robot_pos[:, None, :, :], (w.E, w.N, w.N, 2))
-        valid = w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
+        tgt = np.broadcast_to(w.robot_pos[:, None, :, :], (w.num_envs, w.num_robots, w.num_robots, 2))
+        valid = w.robot_active[:, None, :] & ~np.eye(w.num_robots, dtype=bool)[None]
         # the Java sensor halves the opening angle and then compares with +-opening
         c = self.light_contributions(tgt, valid, half_opening=self.opening / 2.0)
         c = c * (1 + w.rng.standard_normal(c.shape) * self.NOISESTDEV)
@@ -229,7 +229,7 @@ class RobotRGBColorSensor(ConeTypeSensor):
         dist = np.take_along_axis(c, best[..., None], -1)[..., 0]
         dist = np.maximum(dist, 0.0)
         out = [dist]
-        e_idx = np.arange(w.E)[:, None, None]
+        e_idx = np.arange(w.num_envs)[:, None, None]
         colors = w.body_color[e_idx, best]  # (E,N,S,3)
         for ch, on in enumerate(self.detect):
             if on:
@@ -243,15 +243,15 @@ class WallRaySensor(ConeTypeSensor):
 
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
-        rays = args.int("numberofrays", 7)
+        rays = args.int("num_rays", 7)
         if rays % 2 == 0:
             rays += 1
         self.rays = rays
-        self.cutoff_angle = np.radians(args.float("cutoffangle", 90.0))
+        self.cutoff_angle = np.radians(args.float("cutoff_angle", 90.0))
 
     def update(self) -> None:
         w = self.world
-        E, N, S, R = w.E, w.N, len(self.angles), self.rays
+        E, N, S, R = w.num_envs, w.num_robots, len(self.angles), self.rays
         if w.walls.shape[1] == 0:
             self.readings = np.zeros((E, N, S))
             return
@@ -307,7 +307,7 @@ class InNestSensor(Sensor):
     def update(self) -> None:
         w = self.world
         if w.nest_pos.shape[1] == 0:
-            self.readings = np.zeros((w.E, w.N, 1))
+            self.readings = np.zeros((w.num_envs, w.num_robots, 1))
             return
         d = pairwise_distances(w.robot_pos, w.nest_pos, w.java_math)
         if w.dims == 3:
@@ -341,16 +341,16 @@ class NearRobotSensor(Sensor):
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
         self.range = args.float("range", 1.0)
-        self.turn_off = args.int("turnoff", 1) == 1
-        self.seen = np.zeros((world.E, world.N), dtype=bool)
-        self.previous = np.zeros((world.E, world.N))
+        self.turn_off = args.int("turn_off", 1) == 1
+        self.seen = np.zeros((world.num_envs, world.num_robots), dtype=bool)
+        self.previous = np.zeros((world.num_envs, world.num_robots))
 
     def update(self) -> None:
         w = self.world
         d = pairwise_distances(w.robot_pos, w.robot_pos, w.java_math)
         if w.dims == 3:
             d = np.sqrt(d ** 2 + (w.robot_z[:, :, None] - w.robot_z[:, None, :]) ** 2)
-        near = (d < self.range) & w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
+        near = (d < self.range) & w.robot_active[:, None, :] & ~np.eye(w.num_robots, dtype=bool)[None]
         value = near.any(-1).astype(float)
         if self.turn_off:
             off = (self.previous == 0) & self.seen
@@ -366,4 +366,4 @@ class DoubleParameterSensor(Sensor):
 
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
-        self.readings = np.full((world.E, world.N, 1), args.float("value", 0.0))
+        self.readings = np.full((world.num_envs, world.num_robots, 1), args.float("value", 0.0))

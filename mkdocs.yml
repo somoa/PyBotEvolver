@@ -23,6 +23,7 @@ nav:
       - Comparing methods: comparison.md
       - Real robots: real-robots.md
       - Python API: python-api.md
+      - Moving from 0.1 to 0.2: migration.md
       - Coming from JBotEvolver: jbotevolver.md
       - Extending the simulator: extending.md
       - Troubleshooting: troubleshooting.md

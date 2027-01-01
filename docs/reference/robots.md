@@ -4,25 +4,25 @@ The `--robots` section describes the robots of one world. All robots in a world 
 identical and run the same controller (a homogeneous swarm).
 
 ```text
---robots classname=DifferentialDriveRobot, numberofrobots=5, sensors=(...), actuators=(...)
+--robots classname=DifferentialDriveRobot, num_robots=5, sensors=(...), actuators=(...)
 ```
 
 ## Parameters common to all robots
 
 | Key | Default | Meaning |
 |---|---|---|
-| `numberofrobots` | 1 | Robots per world |
-| `variablenumber` | off | Each sample uses a random number of robots between 1 and `numberofrobots` |
-| `randomizenumber` | | Comma list of possible counts, one picked per sample, e.g. `randomizenumber=(3,5,8)` |
+| `num_robots` | 1 | Robots per world |
+| `variable_number` | off | Each sample uses a random number of robots between 1 and `num_robots` |
+| `randomize_number` | | Comma list of possible counts, one picked per sample, e.g. `randomize_number=(3,5,8)` |
 | `randomize` | 0 | Adds a random offset in [-randomize, +randomize] to the number of robots |
 | `radius` / `diameter` | 0.05 / 0.1 | Body size in metres (`diameter` wins if both are given) |
 | `x`, `y` | 0, 0 | Start position. Robots that overlap at the start are pushed apart. 3D environments place robots themselves. |
 | `orientation` | 0 | Start heading in degrees (0 = facing +x, counter-clockwise) |
 | `color` | black | Body colour: black, blue, cyan, gray, darkgray, lightgray, green, magenta, orange, pink, red, white, yellow |
 | `team` | 1 | Team number, used by `TeamNestSensor` and `TwoNestForageEnvironment` |
-| `ignorerobottorobotcollisions` | off | Robots still push each other, but such contacts do not count as collisions |
-| `specialwallcollisions` | off | Halve the wheel speeds of a robot touching a wall |
-| `ignoredisabledsensors` | off | Only update sensors that are connected to the network |
+| `ignore_robot_collisions` | off | Robots still push each other, but such contacts do not count as collisions |
+| `special_wall_collisions` | off | Halve the wheel speeds of a robot touching a wall |
+| `ignore_disabled_sensors` | off | Only update sensors that are connected to the network |
 | `sensors` | | Nested list of [sensors](sensors.md) |
 | `actuators` | | Nested list of [actuators](actuators.md) |
 
@@ -36,11 +36,11 @@ A round ground robot with two wheels, similar to an e-puck. Use it with
 
 | Key | Default | Meaning |
 |---|---|---|
-| `distancewheels` | the diameter | Distance between the wheels, which sets how fast it turns |
-| `axleoffset` | 0 | How far the wheels sit behind the centre of the body |
+| `distance_wheels` | the diameter | Distance between the wheels, which sets how fast it turns |
+| `axle_offset` | 0 | How far the wheels sit behind the centre of the body |
 
 Each step the robot moves by `dt × (left + right) / 2` along its heading and turns by
-`dt × (right − left) / distancewheels` radians.
+`dt × (right − left) / distance_wheels` radians.
 
 ## Thymio2Robot
 
@@ -63,8 +63,8 @@ List its sensors and actuators as for any other robot:
 | Key | Default | Meaning |
 |---|---|---|
 | `radius` | 0.055 | Body radius in metres (the robot is 11 cm wide) |
-| `distancewheels` | 0.094 | Distance between the wheels |
-| `axleoffset` | 0.025 | How far the wheels sit behind the centre of the body. The robot turns about its wheels, so its nose swings. |
+| `distance_wheels` | 0.094 | Distance between the wheels |
+| `axle_offset` | 0.025 | How far the wheels sit behind the centre of the body. The robot turns about its wheels, so its nose swings. |
 
 [`TwoWheelActuator`](actuators.md#twowheelactuator) drives it at up to 0.166 m/s by default. Its own
 sensors are [`ThymioProximitySensor` and `ThymioGroundSensor`](sensors.md#thymio-ii-sensors). For the
@@ -85,7 +85,7 @@ needs a 2D environment.
 ```text
 --robots
     classname=EPuck2Robot,
-    numberofrobots=5,
+    num_robots=5,
     sensors=(
         EPuckProximitySensor_1=(classname=EPuckProximitySensor, id=1),
         EPuckDistanceSensor_2=(classname=EPuckDistanceSensor, id=2)
@@ -98,10 +98,10 @@ needs a 2D environment.
 | Key | Default | Meaning |
 |---|---|---|
 | `radius` | 0.035 | Body radius in metres |
-| `distancewheels` | 0.053 | Distance between the wheels |
+| `distance_wheels` | 0.053 | Distance between the wheels |
 
 [`TwoWheelActuator`](actuators.md#twowheelactuator) drives it at up to 0.154 m/s by default. The
-real robot's standard program stops at 0.142 m/s, so use `maxspeed=0.14` for controllers that will run on it. Its own
+real robot's standard program stops at 0.142 m/s, so use `max_speed=0.14` for controllers that will run on it. Its own
 sensors are [`EPuckProximitySensor`, `EPuckDistanceSensor` and `EPuckLightSensor`](sensors.md#e-puck2-sensors). For the
 coloured lights, use `RobotRGBColorActuator`. Size, speed and sensor ranges are GCtronic's; the
 places of the infrared sensors come from the [Enki](https://github.com/enki-community/enki)
@@ -118,10 +118,10 @@ slow (1 cm/s) and cannot go backwards. It needs a 2D environment, and
 ```text
 --robots
     classname=KilobotRobot,
-    numberofrobots=50,
+    num_robots=50,
     sensors=(
         KilobotLightSensor_1=(classname=KilobotLightSensor, change=1, id=1),
-        KilobotNeighborSensor_2=(classname=KilobotNeighborSensor, messagevalues=1, id=2)
+        KilobotNeighborSensor_2=(classname=KilobotNeighborSensor, message_values=1, id=2)
     ),
     actuators=(
         KilobotMotorActuator_1=(classname=KilobotMotorActuator, id=1),
@@ -132,8 +132,8 @@ slow (1 cm/s) and cannot go backwards. It needs a 2D environment, and
 | Key | Default | Meaning |
 |---|---|---|
 | `radius` | 0.0165 | Body radius in metres |
-| `distancewheels` | 0.025 | Distance between the two rear legs |
-| `axleoffset` | 0.0092 | How far the rear legs sit behind the centre of the body |
+| `distance_wheels` | 0.025 | Distance between the two rear legs |
+| `axle_offset` | 0.0092 | How far the rear legs sit behind the centre of the body |
 
 A real Kilobot knows only the ambient light and the distance to the robots it hears, never a
 direction: see [Kilobot sensors](sensors.md#kilobot-sensors). Sensors such as `RobotSensor` tell it
@@ -170,7 +170,7 @@ A [Crazyflie 2.1](https://www.bitcraze.io/products/crazyflie-2-1-plus/) (aliases
 ```text
 --robots
     classname=CrazyflieRobot,
-    numberofrobots=3,
+    num_robots=3,
     sensors=(
         CrazyflieRangerSensor_1=(classname=CrazyflieRangerSensor, id=1),
         CrazyflieVelocitySensor_2=(classname=CrazyflieVelocitySensor, id=2)

@@ -37,12 +37,12 @@ class TwoWheelActuator(Actuator):
 
     def __init__(self, world, robot, aid, args):
         super().__init__(world, robot, aid, args)
-        self.max_speed = args.float("maxspeed", getattr(robot, "max_wheel_speed", 0.1))
+        self.max_speed = args.float("max_speed", getattr(robot, "max_wheel_speed", 0.1))
         self.noise = args.float("noise", self.NOISESTDEV)
-        self.speed = np.zeros((world.E, world.N, 2))
+        self.speed = np.zeros((world.num_envs, world.num_robots, 2))
 
     def set_wheel_values(self, left: np.ndarray, right: np.ndarray) -> None:
-        """NN values in [0,1] -> wheel speeds in [-maxspeed, maxspeed]."""
+        """NN values in [0,1] -> wheel speeds in [-max_speed, max_speed]."""
         self.speed[..., 0] = (left - 0.5) * self.max_speed * 2.0
         self.speed[..., 1] = (right - 0.5) * self.max_speed * 2.0
 
@@ -60,10 +60,10 @@ class PreyPickerActuator(Actuator):
 
     def __init__(self, world, robot, aid, args):
         super().__init__(world, robot, aid, args)
-        self.max_pick_distance = args.float("maxpickdistance", 0.1)
-        self.stop_robot = not args.flag_is_false("stoprobot")
-        self.status = np.zeros((world.E, world.N), dtype=np.int8)
-        self.num_drops = np.zeros(world.E, dtype=np.int64)
+        self.max_pick_distance = args.float("max_pick_distance", 0.1)
+        self.stop_robot = not args.flag_is_false("stop_robot")
+        self.status = np.zeros((world.num_envs, world.num_robots), dtype=np.int8)
+        self.num_drops = np.zeros(world.num_envs, dtype=np.int64)
 
     def switch_off(self, robots) -> None:
         self.status[robots] = OFF
@@ -98,7 +98,7 @@ class RobotColorActuator(Actuator):
 
     def __init__(self, world, robot, aid, args):
         super().__init__(world, robot, aid, args)
-        self.color = np.zeros((world.E, world.N), dtype=np.int64)
+        self.color = np.zeros((world.num_envs, world.num_robots), dtype=np.int64)
 
     def switch_off(self, robots) -> None:
         self.color[robots] = self.BLACK
@@ -115,7 +115,7 @@ class RobotRGBColorActuator(Actuator):
         self.control = [c in mode for c in "rgb"]
         if not any(self.control):
             raise ValueError(f"RobotRGBColorActuator: invalid mode {mode!r}")
-        self.rgb = np.zeros((world.E, world.N, 3))
+        self.rgb = np.zeros((world.num_envs, world.num_robots, 3))
 
     def switch_off(self, robots) -> None:
         self.rgb[robots] = 0

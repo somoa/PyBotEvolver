@@ -21,9 +21,9 @@ swarm does and suggest experiments.
 
 ## Building blocks
 
-* **Flocking**: `ScatteredEnvironment` with `startradius`, [`RobotHeadingSensor`](reference/sensors.md#other-sensors)
+* **Flocking**: `ScatteredEnvironment` with `start_radius`, [`RobotHeadingSensor`](reference/sensors.md#other-sensors)
   to sense where the neighbours are going, and `FlockingEvaluationFunction`.
-* **Dispersion**: `ScatteredEnvironment` with `startradius`, and `DispersionEvaluationFunction`. Its
+* **Dispersion**: `ScatteredEnvironment` with `start_radius`, and `DispersionEvaluationFunction`. Its
   `link` makes the swarm stay connected. `CoverageEvaluationFunction` is another way to score
   dispersion, by the floor that the robots watch.
 * **Collective transport**: [`CollectiveTransportEnvironment`](reference/environments.md#collectivetransportenvironment)
@@ -42,7 +42,7 @@ stop or go blind. See [Robot failures](failures.md).
 ## Predators and prey that both learn
 
 Evolution improves one genome with one fitness function, so it can train the predators against prey
-that follow a rule (`preybehaviour=flee`), but not two sides with opposite goals. Deep reinforcement
+that follow a rule (`prey_behaviour=flee`), but not two sides with opposite goals. Deep reinforcement
 learning can, with one [group of robots](rl.md) for each side:
 
 ```bash

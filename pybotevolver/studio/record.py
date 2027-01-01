@@ -45,7 +45,7 @@ def _groups(sim) -> list:
     team = sim.world.robot_team[0]
     if len(np.unique(team)) > 1:
         return (team - team.min()).tolist()
-    out = np.zeros(sim.world.N, dtype=int)
+    out = np.zeros(sim.world.num_robots, dtype=int)
     for k, g in enumerate(getattr(sim.controller, "groups", [])):
         out[g.index] = k
     return out.tolist()
@@ -67,24 +67,24 @@ def record(cfg: Config, genome=None, seed: int = 1, robots: Optional[int] = None
         try:
             actions, act = _actions(sim)
         except AttributeError:               # robots with no wheels, motors or rotors
-            actions, act = [], lambda: np.zeros((w.N, 0))
+            actions, act = [], lambda: np.zeros((w.num_robots, 0))
         frames: Dict[str, list] = {k: [] for k in ("pose", "carry", "values", "acts", "hits", "prey", "z", "prey_z", "lights")}
         score = []
 
         def snap():
             frames["pose"].append(np.concatenate([w.robot_pos[0] * 1000, w.robot_ori[0][:, None] * 100], -1))
             frames["carry"].append(w.carrying[0] >= 0)
-            frames["values"].append(np.concatenate([np.zeros((w.N, 0))] + [v() for _, v in sensors], -1) * 100)
+            frames["values"].append(np.concatenate([np.zeros((w.num_robots, 0))] + [v() for _, v in sensors], -1) * 100)
             frames["acts"].append(act() * 100)
             frames["hits"].append(w.collided[0].copy())
-            score.append(float(np.asarray(ev.get_fitness(), dtype=float)[0]))
+            score.append(float(np.asarray(ev.fitness(), dtype=float)[0]))
             frames["lights"].append(w.light_pos[0].copy())
-            if w.P:
+            if w.num_prey:
                 seen = w.prey_active[0] & (w.prey_carrier[0] < 0)
                 frames["prey"].append(np.where(seen[:, None], w.prey_pos[0] * 1000, 99999))
             if flies:
                 frames["z"].append(w.robot_z[0] * 1000)
-                if w.P:
+                if w.num_prey:
                     frames["prey_z"].append(w.prey_z[0] * 1000)
 
         stride = max(1, -(-w.steps // MAX_FRAMES))
@@ -98,8 +98,8 @@ def record(cfg: Config, genome=None, seed: int = 1, robots: Optional[int] = None
         def flat(key, scale=1):
             return _ints(np.nan_to_num(np.stack(frames[key])), scale) if frames[key] else []
 
-        out = dict(frames=len(score), seconds=w.steps * w.dt, steps=w.steps, robots=w.N, radius=w.robot_radius,
-                   controllers=1, groups=_groups(sim), seed=seed, food=float(w.prey_radius), prey=w.P, watch=None,
+        out = dict(frames=len(score), seconds=w.steps * w.dt, steps=w.steps, robots=w.num_robots, radius=w.robot_radius,
+                   controllers=1, groups=_groups(sim), seed=seed, food=float(w.prey_radius), prey=w.num_prey, watch=None,
                    sensors=[describe(s) for s, _ in sensors], actions=actions,
                    pose=flat("pose"), prey_pos=flat("prey"), carry=flat("carry"), values=flat("values"),
                    acts=flat("acts"), hits=flat("hits"), score=[round(x, 4) if np.isfinite(x) else 0 for x in score],

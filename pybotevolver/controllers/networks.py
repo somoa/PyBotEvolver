@@ -26,7 +26,7 @@ class NeuralNetwork:
         self.genome_length = 0
         self.weights = None
         # reproduce JBotEvolver's approximate exp (jafama expQuick) for Java-evolved weights
-        self.java_math = args.bool("javamath")
+        self.java_math = args.bool("java_math")
 
     def set_weights(self, weights: np.ndarray, n_robots: int) -> None:
         """weights: (E, genome_length)."""
@@ -52,12 +52,12 @@ class CTRNNMultilayer(NeuralNetwork):
 
     def __init__(self, n_inputs, n_outputs, args):
         super().__init__(n_inputs, n_outputs, args)
-        self.H = args.int("hiddennodes", 5)
+        self.H = args.int("hidden_nodes", 5)
         A, B, C = n_inputs, self.H, n_outputs
         self.genome_length = (A + 1) * B + B * B + (B + 1) * C + B
         # JBotEvolver never reset the output layer between steps (its state is accumulated);
-        # keep that behaviour for compatibility unless resetoutputs=1
-        self.reset_outputs = args.bool("resetoutputs")
+        # keep that behaviour for compatibility unless reset_outputs=1
+        self.reset_outputs = args.bool("reset_outputs")
 
     def set_weights(self, weights, n_robots):
         A, B, C = self.n_inputs, self.H, self.n_outputs
@@ -110,7 +110,7 @@ class CTRNNMultilayer(NeuralNetwork):
 class MultilayerPerceptron(NeuralNetwork):
     def __init__(self, n_inputs, n_outputs, args):
         super().__init__(n_inputs, n_outputs, args)
-        self.H = args.int("hiddennodes", 5)
+        self.H = args.int("hidden_nodes", 5)
         A, B, C = n_inputs, self.H, n_outputs
         self.genome_length = (A + 1) * B + (B + 1) * C
 

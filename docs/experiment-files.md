@@ -14,7 +14,7 @@ mean exactly the same thing: the JBotEvolver `.conf` format and YAML (or JSON).
 | `--population` | no | Evolutionary algorithm, population size, samples, generations | [Evolution](reference/evolution.md) |
 | `--evolution` | no | The evolution driver (`GenerationalEvolution`) | [Evolution](reference/evolution.md) |
 | `--executor` | no | Run evaluations on one core or all cores | [Evolution](reference/evolution.md) |
-| `--simulator` | no | `timedelta` (seconds per step, default 0.1) and `javamath` | below |
+| `--simulator` | no | `time_delta` (seconds per step, default 0.1) and `java_math` | below |
 | `--variation` | no | Small random flaws in every robot, to prepare controllers for the real world | [Real robots](real-robots.md#train-for-the-real-world) |
 | `--failures` | no | Robots that stop, or lose their sensors, during the trial | [Robot failures](failures.md) |
 | `--output` | no | Folder where results are saved | [Running experiments](running.md) |
@@ -35,7 +35,8 @@ Rules:
   are ignored, so file names in them cannot have spaces. The folder given to `--output` can.
 * Parentheses nest: `sensors=(NestSensor_1=(classname=NestSensor, range=2, id=1))`.
   A list of numbers is also written in parentheses: `elevations=(-50,0,50)`.
-* Keys are not case sensitive: `numberOfRobots` and `numberofrobots` are the same.
+* Keys are not case sensitive. The names of JBotEvolver and of version 0.1 still work: `numberOfRobots` is
+  `num_robots`, and `samples` is `episodes`. [Moving from 0.1 to 0.2](migration.md#settings) lists them.
 * A key without a value is a flag that is on: `arena` is the same as `arena=1`.
   Booleans accept `1/0` and `true/false`.
 * `classname` picks the component. Short names (`NestSensor`) and full Java names
@@ -80,7 +81,7 @@ robots:
   x: 1
   y: 1
   sensors:
-    NestSensor_1: {classname: NestSensor, range: 2, numbersensors: 4, id: 1}
+    NestSensor_1: {classname: NestSensor, range: 2, num_sensors: 4, id: 1}
   actuators:
     TwoWheelActuator_1: {classname: TwoWheelActuator, id: 1}
 
@@ -88,9 +89,9 @@ controllers:
   classname: NeuralNetworkController
   network: {classname: CTRNNMultilayer, inputs: auto, outputs: auto}
 
-environment: {classname: RoundForageEnvironment, numberofpreys: 0, steps: 1000}
+environment: {classname: RoundForageEnvironment, num_prey: 0, steps: 1000}
 evaluation: {classname: StayAtDistanceToNestEvaluationFunction, distance: 0.5}
-population: {classname: MuLambdaPopulation, size: 100, samples: 5, generations: 50}
+population: {classname: MuLambdaPopulation, size: 100, episodes: 5, generations: 50}
 executor: {classname: ParallelTaskExecutor}
 ```
 
@@ -101,8 +102,8 @@ JSON files use the same structure. `--set` works with YAML files too.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `timedelta` | 0.1 | Seconds per simulation step |
-| `javamath` | 0 | Reproduce JBotEvolver's approximate square root and exponential exactly. Use it to replay controllers evolved in Java. About half the speed. See [Coming from JBotEvolver](jbotevolver.md). |
+| `time_delta` | 0.1 | Seconds per simulation step |
+| `java_math` | 0 | Reproduce JBotEvolver's approximate square root and exponential exactly. Use it to replay controllers evolved in Java. About half the speed. See [Coming from JBotEvolver](jbotevolver.md). |
 
 ## A complete annotated example
 
@@ -111,12 +112,12 @@ JSON files use the same structure. `--set` works with YAML files too.
 
 --robots
     classname=DifferentialDriveRobot,
-    numberofrobots=5,                        # 5 robots per world
+    num_robots=5,                        # 5 robots per world
     sensors=(
         PreyCarriedSensor_1=(classname=PreyCarriedSensor, id=1),
-        NestSensor_2=(classname=NestSensor, range=3, numbersensors=4, id=2),
-        PreySensor_3=(classname=PreySensor, range=1, numbersensors=4, id=3),
-        RobotSensor_4=(classname=RobotSensor, range=0.5, numbersensors=4, id=4)
+        NestSensor_2=(classname=NestSensor, range=3, num_sensors=4, id=2),
+        PreySensor_3=(classname=PreySensor, range=1, num_sensors=4, id=3),
+        RobotSensor_4=(classname=RobotSensor, range=0.5, num_sensors=4, id=4)
     ),
     actuators=(
         TwoWheelActuator_1=(classname=TwoWheelActuator, id=1),
@@ -125,18 +126,18 @@ JSON files use the same structure. `--set` works with YAML files too.
 
 --controllers
     classname=NeuralNetworkController,
-    network=(classname=CTRNNMultilayer, hiddennodes=5, inputs=auto, outputs=auto)
+    network=(classname=CTRNNMultilayer, hidden_nodes=5, inputs=auto, outputs=auto)
 
 --environment
     classname=RoundForageEnvironment,
-    numberofpreys=20, nestlimit=0.5, foragelimit=2,
+    num_prey=20, nest_limit=0.5, forage_limit=2,
     steps=1000                               # 100 s per sample
 
 --evaluation classname=ForagingEvaluationFunction
 
 --population
     classname=MuLambdaPopulation,
-    size=100, samples=5, generations=100, mutationrate=0.1
+    size=100, episodes=5, generations=100, mutation_rate=0.1
 
 --executor classname=ParallelTaskExecutor     # use all CPU cores
 --random-seed 1

@@ -19,7 +19,7 @@ def curve(me):
     me.wheels(0.8, 0.6)
 
 
-sim = make_simulator(by_hand(experiment, curve), seeds=[1])      # one seed, one world
+sim = make_simulator(by_hand(experiment, curve), seed=1)      # one seed, one world
 world = sim.world
 
 for step in range(sim.steps):

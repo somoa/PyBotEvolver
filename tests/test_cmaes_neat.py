@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from pybotevolver import evolve, evolved_networks, load_config, make_simulator, parse_conf_string
+from pybotevolver import train, evolved_networks, load_config, make_simulator, parse_conf_string
 from pybotevolver.cli import main
 from pybotevolver.config import Args
 from pybotevolver.controllers import graph
@@ -10,10 +10,10 @@ from pybotevolver.evolution.cmaes import CMAESPopulation
 from pybotevolver.evolution.neat import History, NEATPopulation, NeatGenome
 from pybotevolver.sim import kernels
 
-NET = "network=(classname=GraphNetwork, hiddennodes=4, inputs=auto, outputs=auto)"
+NET = "network=(classname=GraphNetwork, hidden_nodes=4, inputs=auto, outputs=auto)"
 CONF = """
---robots classname=DifferentialDriveRobot, numberofrobots=3,
-  sensors=(RobotSensor_1=(classname=RobotSensor, range=2, numbersensors=4, id=1)),
+--robots classname=DifferentialDriveRobot, num_robots=3,
+  sensors=(RobotSensor_1=(classname=RobotSensor, range=2, num_sensors=4, id=1)),
   actuators=(TwoWheelActuator_1=(classname=TwoWheelActuator, id=1))
 --controllers classname=NeuralNetworkController, %s
 --environment classname=ScatteredEnvironment, arena=1, steps=40
@@ -21,8 +21,8 @@ CONF = """
 --executor classname=SequentialTaskExecutor
 --random-seed 5
 """
-CMA = "--population classname=CMAESPopulation, size=12, samples=2, generations=6"
-NEAT = "--population classname=NEATPopulation, size=20, samples=2, generations=8, addneuron=0.5, addconnection=0.5, species=4"
+CMA = "--population classname=CMAESPopulation, size=12, episodes=2, generations=6"
+NEAT = "--population classname=NEATPopulation, size=20, episodes=2, generations=8, add_neuron=0.5, add_connection=0.5, species=4"
 
 
 # ------------------------------------------------------------------------------- CMA-ES
@@ -74,7 +74,7 @@ def test_bad_cmaes_settings_are_refused(bad):
 
 # ------------------------------------------------------------------------------- networks of any shape
 def network(links, inputs=2, outputs=1, hidden=2):
-    net = graph.GraphNetwork(inputs, outputs, Args(f"hiddennodes={hidden}"))
+    net = graph.GraphNetwork(inputs, outputs, Args(f"hidden_nodes={hidden}"))
     table = np.zeros((net.rows, net.columns))
     for row, column, w in links:
         table[row, column] = w
@@ -103,7 +103,7 @@ def test_compiled_graph_network_matches_numpy(monkeypatch):
     if not kernels.HAVE_NUMBA:
         pytest.skip("needs Numba")
     rng = np.random.default_rng(0)
-    net = graph.GraphNetwork(3, 2, Args("hiddennodes=4"))
+    net = graph.GraphNetwork(3, 2, Args("hidden_nodes=4"))
     w = rng.normal(0, 2, (5, net.genome_length)) * (rng.random((5, net.genome_length)) < 0.4)
     x = rng.random((6, 5, 3, 3))
 
@@ -126,7 +126,7 @@ def test_the_same_change_gets_the_same_number():
 
 def grow(shapes=((3, 2, 6),), generations=40, **extra):
     """NEAT with random fitness, so that every kind of change piles up."""
-    args = dict(size=30, addneuron=0.5, addconnection=0.8, enableconnection=0.2, **extra)
+    args = dict(size=30, add_neuron=0.5, add_connection=0.8, enable_connection=0.2, **extra)
     pop = NEATPopulation(Args(",".join(f"{k}={v}" for k, v in args.items())), 0)
     pop._set_shapes(list(shapes))
     pop.create_random_population()
@@ -140,7 +140,7 @@ def grow(shapes=((3, 2, 6),), generations=40, **extra):
 
 def test_grown_networks_run_as_neat_means_them():
     pop, shape = grow(), (3, 2, 6)
-    h, net = pop.history, graph.GraphNetwork(3, 2, Args("hiddennodes=6"))
+    h, net = pop.history, graph.GraphNetwork(3, 2, Args("hidden_nodes=6"))
     xs = np.random.default_rng(2).random((5, 3))
     most = 0
     for g, vector in zip(pop.members, pop.genomes):
@@ -194,28 +194,28 @@ def test_species_separate_shapes_and_the_best_genome_survives():
 
 def test_neat_needs_a_network_that_can_change():
     with pytest.raises(ValueError, match="GraphNetwork"):
-        evolve(parse_conf_string(CONF % "network=(classname=CTRNNMultilayer, inputs=auto, outputs=auto)" + NEAT), quiet=True)
+        train(parse_conf_string(CONF % "network=(classname=CTRNNMultilayer, inputs=auto, outputs=auto)" + NEAT), quiet=True).population
 
 
 # ------------------------------------------------------------------------------- both
 @pytest.mark.parametrize("population", [CMA, NEAT, CMA + ", separable=1"])
 def test_resuming_gives_the_same_run(tmp_path, population):
     cfg = parse_conf_string(CONF % NET + population + f"\n--output {tmp_path / 'run'}")
-    whole = evolve(cfg, quiet=True)
-    again = evolve(load_config(str(tmp_path / "run" / "show_best" / "showbest3.conf")), quiet=True)
+    whole = train(cfg, quiet=True).population
+    again = train(load_config(str(tmp_path / "run" / "show_best" / "showbest3.conf")), quiet=True).population
     assert np.array_equal(whole.genomes, again.genomes) and np.array_equal(whole.fitness, again.fitness)
 
 
 def test_sensor_genes_evolve_with_neat():
-    conf = (CONF % NET).replace("numbersensors=4,", "numbersensors=4, evolvablerange=1,")
-    pop = evolve(parse_conf_string(conf + NEAT), quiet=True)
+    conf = (CONF % NET).replace("num_sensors=4,", "num_sensors=4, evolvable_range=1,")
+    pop = train(parse_conf_string(conf + NEAT), quiet=True).population
     assert pop.history.n_plain == make_simulator(parse_conf_string(conf), steps=1).genome_length - (4 + 2) * (1 + 4 + 4 + 2) > 0
 
 
 def test_drawing_the_network_and_the_command_line(tmp_path, capsys):
     out = str(tmp_path / "run")
     cfg = parse_conf_string(CONF % NET + NEAT + f"\n--output {out}")
-    pop = evolve(cfg, quiet=True)
+    pop = train(cfg, quiet=True).population
     g, = evolved_networks(cfg)
     assert len(g.links) == np.count_nonzero(pop.best_genome)
     assert [n[1] for n in g.neurons if n[0] == "output"] == ["TwoWheel 1", "TwoWheel 2"]
@@ -224,13 +224,13 @@ def test_drawing_the_network_and_the_command_line(tmp_path, capsys):
     main(["network", out, "--save", str(tmp_path / "net.png")])
     assert "hidden neurons" in capsys.readouterr().out and (tmp_path / "net.png").stat().st_size > 1000
     other = parse_conf_string(CONF % "network=(classname=MLP, inputs=auto, outputs=auto)" + CMA + f"\n--output {tmp_path / 'cma'}")
-    evolve(other, quiet=True)
+    train(other, quiet=True).population
     with pytest.raises(SystemExit):
         main(["network", str(tmp_path / "cma"), "--no-plot"])
 
 
 @pytest.mark.parametrize("name", ["cmaes.conf", "neat.conf"])
 def test_examples(example, name):
-    cfg = load_config(example(name), "--population +size=8,generations=3,samples=1")
+    cfg = load_config(example(name), "--population +size=8,generations=3,episodes=1")
     cfg.sections.pop("--output")
-    assert np.isfinite(evolve(cfg, quiet=True).best_fitness)
+    assert np.isfinite(train(cfg, quiet=True).population.best_fitness)

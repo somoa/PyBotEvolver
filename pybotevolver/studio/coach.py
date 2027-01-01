@@ -27,7 +27,7 @@ class Robot:
 
     def __init__(self, experiment):
         from ..experiment import make_simulator
-        self.sim = make_simulator(experiment, seeds=[1])
+        self.sim = make_simulator(experiment, seed=1)
         self.c = self.sim.controller
         self.senses = [lab.FRIENDLY.get(type(i.sensor).__name__, type(i.sensor).__name__) for i in self.c.inputs]
         self.read = set()
@@ -44,7 +44,7 @@ class Robot:
         or to a list of those."""
         w, out = self.sim.world, []
         for name, i, angles in zip(self.senses, self.c.inputs, self.c.angles):
-            v = np.zeros((w.E, w.N, i.values().shape[-1]))
+            v = np.zeros((w.num_envs, w.num_robots, i.values().shape[-1]))
             x = seen.get(name)
             several = [x] if isinstance(x, tuple) else x if isinstance(x, list) and x and isinstance(x[0], tuple) else None
             if several and angles:

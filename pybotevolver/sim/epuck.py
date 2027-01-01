@@ -38,7 +38,7 @@ class EPuck2Robot(DifferentialDriveRobot):
         if "radius" not in args and "diameter" not in args:
             args.set("radius", str(RADIUS))
         super().__init__(world, args)
-        self.distance_wheels = args.float("distancewheels", DISTANCE_WHEELS)
+        self.distance_wheels = args.float("distance_wheels", DISTANCE_WHEELS)
 
 
 @register("sensor", "EPuck2ProximitySensor")
@@ -79,7 +79,7 @@ class EPuckLightSensor(Sensor):
         self.range = args.float("range", 2.0)
         self.angles = EPuckProximitySensor.ANGLES
         self.n_values = self.nn_values = len(self.angles)
-        self.readings = np.zeros((world.E, world.N, self.n_values))
+        self.readings = np.zeros((world.num_envs, world.num_robots, self.n_values))
 
     def update(self) -> None:
         w = self.world

@@ -5,7 +5,7 @@ from pybotevolver import failure_test, load_config, make_simulator, parse_conf_s
 from pybotevolver.cli import main
 
 BASE = """
---robots numberofrobots=5,
+--robots num_robots=5,
   sensors=(R=(classname=RobotSensor,id=1,range=9,angle=360), C=(classname=CompassSensor,id=2)),
   actuators=(W=(classname=TwoWheelActuator,id=1,noise=0))
 --controllers classname=NeuralNetworkController,network=(classname=CTRNNMultilayer,inputs=auto,outputs=auto)
@@ -16,7 +16,7 @@ BASE = """
 
 
 def build(failures="", seeds=(1, 2, 1), base=BASE):
-    sim = make_simulator(parse_conf_string(base + (f"--failures {failures}" if failures else "")), seeds=seeds)
+    sim = make_simulator(parse_conf_string(base + (f"--failures {failures}" if failures else "")), seed=seeds)
     if sim.controller.evolvable:
         sim.set_genomes(np.tile(np.random.default_rng(0).normal(0, 3, sim.genome_length), (len(seeds), 1)))
     return sim
@@ -66,7 +66,7 @@ def test_start_end_shares_and_chosen_robots():
 
 
 def test_blind_robots_read_zero_and_keep_moving():
-    sim = build("sensors=2,sensorids=1,start=0")
+    sim = build("sensors=2,sensor_ids=1,start=0")
     sim.run(3)
     blind, (seen, compass) = sim.failures.blind, sim.robot.sensors
     assert (blind.sum(-1) == 2).all() and not sim.failures.broken.any()
@@ -76,25 +76,25 @@ def test_blind_robots_read_zero_and_keep_moving():
 
 
 def test_missing_robots_do_not_count():
-    sim = build("robots=100%", seeds=range(20), base=BASE.replace("numberofrobots=5", "numberofrobots=5,variablenumber=1"))
+    sim = build("robots=100%", seeds=range(20), base=BASE.replace("num_robots=5", "num_robots=5,variable_number=1"))
     sim.run(21)
     np.testing.assert_array_equal(sim.failures.broken, sim.world.robot_active)
 
 
 def test_a_broken_robot_drops_its_prey(example):
     cfg = load_config(example("forage.conf"), "--failures robots=1,start=0.5 --environment +steps=20")
-    sim = make_simulator(cfg, seeds=range(4))
+    sim = make_simulator(cfg, seed=range(4))
     sim.set_genomes(np.zeros((4, sim.genome_length)))
     sim.run(9)
     w = sim.world
     w.carrying[:] = -1
     w.prey_carrier[:] = -1
-    w.carrying[:, :], w.prey_carrier[:, :w.N] = np.arange(w.N), np.arange(w.N)
+    w.carrying[:, :], w.prey_carrier[:, :w.num_robots] = np.arange(w.num_robots), np.arange(w.num_robots)
     w.time = 10
     sim.sense()
     broken = sim.failures.broken
     assert (w.carrying[broken] == -1).all() and (w.carrying[~broken] >= 0).all()
-    assert ((w.prey_carrier[:, :w.N] < 0) == broken).all()
+    assert ((w.prey_carrier[:, :w.num_robots] < 0) == broken).all()
     for a in sim.robot.actuators:
         if hasattr(a, "status"):
             a.status[:] = 1
@@ -106,10 +106,10 @@ def test_a_broken_robot_drops_its_prey(example):
 def test_broken_robots_do_not_push(example):
     for failures, moves in (("robots=0", True), ("robots=1,among=0", False)):
         cfg = load_config(example("collective_transport.conf"), f"--failures {failures},start=0")
-        sim = make_simulator(cfg, seeds=[1])
+        sim = make_simulator(cfg, seed=1)
         sim.set_genomes(np.zeros(sim.genome_length))
         w = sim.world
-        w.robot_pos[0, :, 0] = np.linspace(-1.8, 1.8, w.N)      # all out of the way
+        w.robot_pos[0, :, 0] = np.linspace(-1.8, 1.8, w.num_robots)      # all out of the way
         w.robot_pos[0, :, 1] = -1.8
         w.prey_pos[0, 0] = 0
         reach = w.prey_radius + w.robot_radius - 0.01
@@ -121,22 +121,22 @@ def test_broken_robots_do_not_push(example):
 def test_broken_predators_catch_nothing(example):
     for failures, caught in (("robots=0", 1), ("robots=1,among=0", 0)):
         cfg = load_config(example("predator_prey.conf"), f"--failures {failures},start=0 --environment +catchers=1")
-        sim = make_simulator(cfg, seeds=[1])
+        sim = make_simulator(cfg, seed=1)
         sim.set_genomes(np.zeros(sim.genome_length))
         w, k = sim.world, sim.environment.n_predators
         w.robot_pos[0, :k] = np.stack([np.linspace(-1.5, 1.5, k), np.full(k, 1.5)], -1)
-        w.robot_pos[0, k:] = np.stack([np.linspace(-1.5, 1.5, w.N - k), np.full(w.N - k, -1.5)], -1)
+        w.robot_pos[0, k:] = np.stack([np.linspace(-1.5, 1.5, w.num_robots - k), np.full(w.num_robots - k, -1.5)], -1)
         w.robot_pos[0, k] = w.robot_pos[0, 0] + (0, -2 * w.robot_radius - 0.01)
         sim.step()
         assert sim.environment.caught[0] == caught
 
 
 def test_a_broken_kilobot_is_silent(example):
-    sim = make_simulator(load_config(example("kilobot.conf"), "--failures robots=100%,among=1,start=0"), seeds=[1])
+    sim = make_simulator(load_config(example("kilobot.conf"), "--failures robots=100%,among=1,start=0"), seed=1)
     w = sim.world
     if sim.controller.evolvable:
         sim.set_genomes(np.zeros(sim.genome_length))
-    w.robot_pos[0] = np.stack([np.arange(w.N) * 1.0, np.zeros(w.N)], -1)
+    w.robot_pos[0] = np.stack([np.arange(w.num_robots) * 1.0, np.zeros(w.num_robots)], -1)
     w.robot_pos[0, 1] = (0.05, 0)
     from pybotevolver.sim.kilobot import KilobotNeighborSensor
     heard = sim.robot.sensor_by_type(KilobotNeighborSensor)
@@ -148,7 +148,7 @@ def test_a_broken_kilobot_is_silent(example):
 
 @pytest.mark.parametrize("name", ["navigation3d.conf", "crazyflie.conf"])
 def test_flying_robots_land(example, name):
-    sim = make_simulator(load_config(example(name), "--failures robots=1,start=0 --environment +numberofobstacles=0"), seeds=[1, 2])
+    sim = make_simulator(load_config(example(name), "--failures robots=1,start=0 --environment +num_obstacles=0"), seed=[1, 2])
     sim.set_genomes(np.zeros((2, sim.genome_length)))
     sim.run(200)
     w, broken = sim.world, sim.failures.broken
@@ -166,7 +166,7 @@ def test_bad_settings(bad):
 def test_failure_test_and_command(tmp_path, capsys):
     cfg = with_failures(parse_conf_string(BASE), start=0)
     g = np.random.default_rng(0).normal(0, 3, make_simulator(cfg).genome_length)
-    r = failure_test(cfg, g, samples=6, workers=1)
+    r = failure_test(cfg, g, episodes=6, workers=1)
     assert list(r["robots"]) == list(r["sensors"]) == [0, 1, 2, 3, 4, 5]
     np.testing.assert_array_equal(r["robots"][0], r["sensors"][0])
     assert not np.array_equal(r["robots"][0], r["robots"][2])
@@ -191,6 +191,6 @@ def test_replay_marks_failed_robots(tmp_path):
 def test_reinforcement_learning_sees_failures():
     from pybotevolver.rl.core import RobotSimulation
     sim = RobotSimulation(parse_conf_string(BASE.replace("NeuralNetworkController,network=(classname=CTRNNMultilayer,", "PolicyController,network=(")
-                                            + "--failures sensors=5,start=0"), worlds=2, seed=1)
-    obs = sim.reset()
-    assert all((np.asarray(o) == 0).all() for o in (obs.values() if isinstance(obs, dict) else [obs]))
+                                            + "--failures sensors=5,start=0"), num_envs=2, seed=1)
+    obs, _ = sim.reset()
+    assert all((np.asarray(o) == 0).all() for o in obs.values())

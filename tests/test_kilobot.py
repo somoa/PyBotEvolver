@@ -5,7 +5,7 @@ from pybotevolver import load_config, make_simulator, parse_conf_string
 from pybotevolver.sim import kilobot
 
 BASE = """
---robots classname={robot},numberofrobots={n},
+--robots classname={robot},num_robots={n},
   sensors=(KilobotLightSensor_1=(classname=KilobotLightSensor,id=1),
            KilobotNeighborSensor_2=(classname=KilobotNeighborSensor,id=2,noise=0{extra})),
   actuators=(KilobotMotorActuator_1=(classname=KilobotMotorActuator,id=1,noise=0){radio})
@@ -17,7 +17,7 @@ RADIO = ",KilobotMessageActuator_2=(classname=KilobotMessageActuator,id=2,values
 
 def sim_for(n=1, extra="", radio="", env="EmptyEnvironment", robot="KilobotRobot", worlds=1):
     cfg = parse_conf_string(BASE.format(n=n, extra=extra, radio=radio, env=env, robot=robot))
-    return make_simulator(cfg, seeds=list(range(worlds)))
+    return make_simulator(cfg, seed=list(range(worlds)))
 
 
 def readings(sim, k):
@@ -58,7 +58,7 @@ def test_one_motor_turns_about_the_rear_leg_of_its_side(motors, side):
 
 
 def test_light_has_no_direction_but_the_sensor_is_off_centre():
-    sim = sim_for(env="DoubleLightPoleEnvironment,widthpole=0,heightpole=0.5,lightpoledistance=5")
+    sim = sim_for(env="DoubleLightPoleEnvironment,width_pole=0,height_pole=0.5,light_pole_distance=5")
     left = readings(sim, 0)[0, 0]            # light on the left, where the sensor is
     assert left == pytest.approx(1 - np.hypot(0.5 - 0.01428, 0.00252), abs=1e-4)
     sim.world.robot_ori[:] = np.pi
@@ -69,9 +69,9 @@ def test_light_has_no_direction_but_the_sensor_is_off_centre():
 
 
 def test_light_change_is_one_when_walking_to_the_light():
-    env = "DoubleLightPoleEnvironment,widthpole=0.5,heightpole=0,lightpoledistance=5"
+    env = "DoubleLightPoleEnvironment,width_pole=0.5,height_pole=0,light_pole_distance=5"
     cfg = BASE.replace("KilobotLightSensor,id=1", "KilobotLightSensor,id=1,change=1")
-    sim = make_simulator(parse_conf_string(cfg.format(n=1, extra="", radio="", env=env, robot="Kilobot")), seeds=[0])
+    sim = make_simulator(parse_conf_string(cfg.format(n=1, extra="", radio="", env=env, robot="Kilobot")), seed=0)
     seen = []
     for direction in (0.0, np.pi):
         sim.world.robot_ori[:] = direction
@@ -98,7 +98,7 @@ def test_neighbours_distance_and_crowd():
 
 
 def test_messages_come_from_the_closest_robot_one_step_later():
-    sim = sim_for(n=3, extra=",messagevalues=2", radio=RADIO)
+    sim = sim_for(n=3, extra=",message_values=2", radio=RADIO)
     w = sim.world
     w.robot_pos[0] = [(0, 0), (0.05, 0), (-0.09, 0)]
     radio = sim.robot.actuators[1]
@@ -118,9 +118,9 @@ def test_messages_get_lost():
 
 def test_reading_messages_needs_a_radio():
     with pytest.raises(ValueError, match="KilobotMessageActuator"):
-        readings(sim_for(extra=",messagevalues=1"), 1)
+        readings(sim_for(extra=",message_values=1"), 1)
     with pytest.raises(ValueError, match="values"):
-        readings(sim_for(extra=",messagevalues=3", radio=RADIO), 1)
+        readings(sim_for(extra=",message_values=3", radio=RADIO), 1)
 
 
 def test_message_size_limit():
@@ -145,7 +145,7 @@ def test_compiled_kernel_matches_python():
 
 
 def test_example_runs(example):
-    sim = make_simulator(load_config(example("kilobot.conf")), seeds=[0, 1])
+    sim = make_simulator(load_config(example("kilobot.conf")), seed=[0, 1])
     assert sum(i.n for i in sim.controller.inputs) == 5 and sum(o.n for o in sim.controller.outputs) == 3
     sim.set_genomes(np.random.default_rng(0).normal(size=(2, sim.genome_length)))
     sim.run(50)

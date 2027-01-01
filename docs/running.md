@@ -182,8 +182,8 @@ takes about 0.9 s per generation. Things that slow it down:
 * many robots or many prey (sensors compare every pair),
 * `WallRaySensor` (it traces rays against every wall),
 * 3D worlds (about twice the cost of 2D),
-* `javamath=1` (about half the speed).
+* `java_math=1` (about half the speed).
 
 To get results faster, start with a smaller population or fewer samples, or
-use `increasestepsperrun`/`increasesamplesperindividual` (see
+use `increase_steps_per_run`/`increase_episodes_per_individual` (see
 [Evolution](reference/evolution.md)).

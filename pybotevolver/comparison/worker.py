@@ -41,13 +41,13 @@ def train_evolution(cfg: Config, test: Config, job: dict, seeds) -> Tuple[List[i
     from ..evolution.executor import SequentialTaskExecutor
     from ..experiment import make_simulator
     evo = create_evolution(cfg, executor=SequentialTaskExecutor(), quiet=True)
-    robots = make_simulator(cfg, steps=1).world.N
+    robots = make_simulator(cfg, steps=1).world.num_robots
     xs: List[int] = []
     genomes: List[np.ndarray] = []
 
     def on_generation(pop):
         steps = pop.steps_per_sample(evo.env_steps)
-        x = len(pop.genomes) * pop.samples_per_chromosome() * steps * robots
+        x = len(pop.genomes) * pop.episodes_per_genome() * steps * robots
         xs.append(x + (xs[-1] if xs else 0))
         genomes.append(pop.best_genome.copy())
 
@@ -110,7 +110,7 @@ def train_rl(cfg: Config, test: Config, job: dict, seeds, folder: str) -> Tuple[
 def _learning(cfg: Config) -> int:
     from ..rl.core import RobotSimulation
     learn = cfg["--rl"].str("learn")
-    return len(RobotSimulation(cfg, worlds=1, learn=[x for x in learn.split(";") if x] if learn else None).learn)
+    return len(RobotSimulation(cfg, num_envs=1, learn=[x for x in learn.split(";") if x] if learn else None).learn)
 
 
 def main(folder: str) -> None:

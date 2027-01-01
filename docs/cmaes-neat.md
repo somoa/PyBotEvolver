@@ -19,7 +19,7 @@ Both take the [common keys](reference/evolution.md#common-keys), except where no
 ## CMA-ES
 
 ```text
---population classname=CMAESPopulation, size=20, samples=5, generations=90
+--population classname=CMAESPopulation, size=20, episodes=5, generations=90
 ```
 
 CMA-ES has no parents. It draws each generation from a cloud of possible genomes (a normal distribution),
@@ -36,7 +36,7 @@ generations did much better than 60 for 30 in our tests, at the same cost.
 | `mu` | half of `size` | How many of the best genomes move the centre |
 | `separable` | off | Learn one step per gene instead of how genes go together. For genomes of a thousand genes or more, where the full version is slow. |
 
-`mutationrate` has no effect. The log shows the step size: how far from the centre the genomes are drawn.
+`mutation_rate` has no effect. The log shows the step size: how far from the centre the genomes are drawn.
 
 The first genome of every generation is the centre itself. Late in a run it is often the best one.
 
@@ -44,11 +44,11 @@ The first genome of every generation is the centre itself. Late in a run it is o
 
 ```text
 --controllers classname=NeuralNetworkController,
-    network=(classname=GraphNetwork, hiddennodes=10, inputs=auto, outputs=auto)
---population classname=NEATPopulation, size=60, samples=5, generations=30
+    network=(classname=GraphNetwork, hidden_nodes=10, inputs=auto, outputs=auto)
+--population classname=NEATPopulation, size=60, episodes=5, generations=30
 ```
 
-NEAT needs a [`GraphNetwork`](reference/controllers.md#networks), which can have any shape. `hiddennodes` is the most
+NEAT needs a [`GraphNetwork`](reference/controllers.md#networks), which can have any shape. `hidden_nodes` is the most
 hidden neurons it may grow. In the first generation, every input is connected to every output and there are no
 hidden neurons. Then children can get a new connection, or a new neuron in the middle of a connection.
 
@@ -61,17 +61,17 @@ hidden neurons. Then children can get a new connection, or a new neuron in the m
 
 | Key | Default | Meaning |
 |---|---|---|
-| `addneuron` | 0.1 | Chance that a child gets a new neuron |
-| `addconnection` | 0.2 | Chance that a child gets a new connection |
-| `enableconnection` | 0.02 | Chance that a connection that was switched off comes back |
+| `add_neuron` | 0.1 | Chance that a child gets a new neuron |
+| `add_connection` | 0.2 | Chance that a child gets a new connection |
+| `enable_connection` | 0.02 | Chance that a connection that was switched off comes back |
 | `recurrent` | on | `0` allows no backward connections, so no memory |
-| `mutationrate` | 0.1 | Chance that each weight changes |
-| `mutationsigma` | 1 | Standard deviation of those changes |
-| `crossoverrate` | 0.75 | Chance that a child has two parents. It takes the shape of the better one. |
+| `mutation_rate` | 0.1 | Chance that each weight changes |
+| `mutation_sigma` | 1 | Standard deviation of those changes |
+| `crossover_rate` | 0.75 | Chance that a child has two parents. It takes the shape of the better one. |
 | `species` | 8 | How many species to aim for. The similarity they need adjusts by itself. |
 | `survival` | 0.2 | Share of each species that can have children |
 | `stagnation` | 15 | Generations without a better fitness after which a species dies out. The one with the best genome never does. |
-| `weightdifference` | 0.4 | How much different weights count when comparing networks. Each connection that only one has counts 1. |
+| `weight_difference` | 0.4 | How much different weights count when comparing networks. Each connection that only one has counts 1. |
 
 The best genome, and the best of every species of more than five, are copied unchanged.
 

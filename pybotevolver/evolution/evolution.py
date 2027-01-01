@@ -30,7 +30,7 @@ class Evolution:
         self.config = config
         self.args = args or config.get("--evolution") or Args()
         self.executor = executor or create_executor(config.get("--executor"))
-        self.quiet = quiet or self.args.bool("supressmessages")
+        self.quiet = quiet or self.args.bool("suppress_messages")
         self._stop = False
 
     def stop(self) -> None:
@@ -47,7 +47,7 @@ class GenerationalEvolution(Evolution):
         pop_args = config.get("--population") or Args("classname=MuLambdaPopulation")
         controller = _controller(config)
         self.genome_length = controller.genome_length
-        pop_args.set("genomelength", self.genome_length)
+        pop_args.set("genome_length", self.genome_length)
         self.resumed = False
         if "load" in pop_args:
             path = resolve_population_path(pop_args.str("load"), config.source)
@@ -78,10 +78,9 @@ class GenerationalEvolution(Evolution):
         run = dict(noise_seed=pop.generation_seed, steps=steps)
         if self.uses_behaviour:
             fit, how = self.executor.evaluate(self.config, pop.genomes, seeds, behaviour=True, **run)
-            pop.behaviours = how.mean(axis=1)
+            pop.tell(fit.mean(axis=1), how.mean(axis=1))
         else:
-            fit = self.executor.evaluate(self.config, pop.genomes, seeds, **run)
-        pop.set_fitness(fit.mean(axis=1))
+            pop.tell(self.executor.evaluate(self.config, pop.genomes, seeds, **run).mean(axis=1))
 
     def run(self, on_generation: Optional[Callable[[Population], None]] = None) -> Population:
         pop = self.population

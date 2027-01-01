@@ -269,7 +269,7 @@ class CrazyflieRobot(MultirotorRobot):
     def reset_positions(self) -> None:
         super().reset_positions()
         w = self.world
-        shape = (w.E, w.N)
+        shape = (w.num_envs, w.num_robots)
         self.velocity = np.zeros(shape + (3,))      # x, y, z in m/s
         self.attitude = np.zeros(shape + (4,))      # quaternion (w, x, y, z)
         self.attitude[..., 0] = np.cos(w.robot_ori / 2)
@@ -392,16 +392,16 @@ class CrazyflieRangerSensor(Sensor):
         self.range = args.float("range", RANGE)
         self.half_opening = math.radians(args.float("angle", 27.0)) / 2
         self.n_values = self.nn_values = len(self.DIRECTIONS)
-        self.readings = np.zeros((world.E, world.N, self.n_values))
+        self.readings = np.zeros((world.num_envs, world.num_robots, self.n_values))
 
     def update(self) -> None:
         w = self.world
         xy = np.concatenate([w.robot_pos, w.obstacles[..., :2], w.prey_pos], 1)
         z = np.concatenate([w.robot_z, w.obstacles[..., 2], w.prey_z], 1)
-        radius = np.concatenate([np.full((w.E, w.N), float(w.robot_radius)), w.obstacles[..., 3],
-                                 np.full((w.E, w.P), float(w.prey_radius))], 1)
+        radius = np.concatenate([np.full((w.num_envs, w.num_robots), float(w.robot_radius)), w.obstacles[..., 3],
+                                 np.full((w.num_envs, w.num_prey), float(w.prey_radius))], 1)
         valid = np.concatenate([w.robot_active, w.obstacle_active, w.prey_enabled], 1)
-        self.readings = np.zeros((w.E, w.N, self.n_values))
+        self.readings = np.zeros((w.num_envs, w.num_robots, self.n_values))
         _measure(w.robot_pos, w.robot_z, w.robot_active, self.robot.attitude,
                  float(self.range), float(self.half_opening), float(w.ceiling), float(w.boundary), xy, z, radius,
                  valid, self.DIRECTIONS, self.readings)
@@ -409,7 +409,7 @@ class CrazyflieRangerSensor(Sensor):
 
 @register("sensor")
 class CrazyflieVelocitySensor(Sensor):
-    """The robot's own speed forward, to its left and upward, divided by ``maxspeed`` (1 m/s) and
+    """The robot's own speed forward, to its left and upward, divided by ``max_speed`` (1 m/s) and
     kept between -1 and 1. The real robot estimates it with the Flow deck or a positioning system."""
 
     limits = (-1.0, 1.0)
@@ -417,9 +417,9 @@ class CrazyflieVelocitySensor(Sensor):
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
         _need_crazyflie(self, robot)
-        self.max_speed = args.float("maxspeed", CrazyflieRobot.max_speed)
+        self.max_speed = args.float("max_speed", CrazyflieRobot.max_speed)
         self.n_values = self.nn_values = 3
-        self.readings = np.zeros((world.E, world.N, 3))
+        self.readings = np.zeros((world.num_envs, world.num_robots, 3))
 
     def update(self) -> None:
         w = self.world

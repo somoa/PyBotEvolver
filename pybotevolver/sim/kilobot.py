@@ -42,6 +42,7 @@ class KilobotRobot(DifferentialDriveRobot):
     """Kilobot. It has legs instead of wheels, but moves as if it had a slow wheel at each rear leg."""
 
     axle_offset = LEG_OFFSET
+    motors = ("KilobotMotorActuator",)
 
     def __init__(self, world: World, args: Args):
         if world.dims != 2:
@@ -49,24 +50,24 @@ class KilobotRobot(DifferentialDriveRobot):
         if "radius" not in args and "diameter" not in args:
             args.set("radius", str(RADIUS))
         super().__init__(world, args)
-        self.distance_wheels = args.float("distancewheels", DISTANCE_LEGS)
+        self.distance_wheels = args.float("distance_wheels", DISTANCE_LEGS)
 
 
 # ----------------------------------------------------------------------------- motors
 @register("actuator")
 class KilobotMotorActuator(Actuator):
     """Two vibration motors with powers between 0 (off) and 1. Both together move the robot
-    forward at ``maxspeed`` (0.01 m/s). The left one alone turns it left about its left rear leg
-    at ``maxturn`` (45 degrees/s), the right one turns it right. A Kilobot cannot go backwards."""
+    forward at ``max_speed`` (0.01 m/s). The left one alone turns it left about its left rear leg
+    at ``max_turn`` (45 degrees/s), the right one turns it right. A Kilobot cannot go backwards."""
 
     def __init__(self, world, robot, aid, args):
         super().__init__(world, robot, aid, args)
         if not isinstance(robot, DifferentialDriveRobot):
             raise ValueError("KilobotMotorActuator needs a KilobotRobot")
-        self.max_speed = args.float("maxspeed", MAX_SPEED)
-        self.max_turn = np.radians(args.float("maxturn", MAX_TURN))
+        self.max_speed = args.float("max_speed", MAX_SPEED)
+        self.max_turn = np.radians(args.float("max_turn", MAX_TURN))
         self.noise = args.float("noise", 0.05)
-        self.power = np.zeros((world.E, world.N, 2))
+        self.power = np.zeros((world.num_envs, world.num_robots, 2))
 
     def set_values(self, left: np.ndarray, right: np.ndarray) -> None:
         self.power[..., 0] = left
@@ -107,7 +108,7 @@ class KilobotLightSensor(Sensor):
         if self.change > 0:
             self.n_values = self.nn_values = 2
             self.past = deque(maxlen=max(1, int(round(self.change / world.dt))) + 1)
-        self.readings = np.zeros((world.E, world.N, self.n_values))
+        self.readings = np.zeros((world.num_envs, world.num_robots, self.n_values))
 
     def update(self) -> None:
         w = self.world
@@ -136,8 +137,8 @@ class KilobotMessageActuator(Actuator):
         self.values = args.int("values", 1)
         if not 1 <= self.values <= MESSAGE_BYTES:
             raise ValueError(f"KilobotMessageActuator: values must be between 1 and {MESSAGE_BYTES}")
-        self.outgoing = np.zeros((world.E, world.N, self.values))
-        self.sent = np.zeros((world.E, world.N, self.values))
+        self.outgoing = np.zeros((world.num_envs, world.num_robots, self.values))
+        self.sent = np.zeros((world.num_envs, world.num_robots, self.values))
 
     def switch_off(self, robots) -> None:
         self.outgoing[robots] = 0
@@ -181,7 +182,7 @@ _hear_neighbors = _maybe_jit(_hear_neighbors_py)
 class KilobotNeighborSensor(Sensor):
     """What a Kilobot learns from the messages it hears: the closeness (range - d) / range of the
     closest robot, the number of robots heard divided by ``crowd`` (10, at most 1) and the first
-    ``messagevalues`` (0) numbers of the closest robot's message. It cannot tell directions.
+    ``message_values`` (0) numbers of the closest robot's message. It cannot tell directions.
 
     ``range`` (0.1 m, between centres), ``noise`` (0.002 m, standard deviation of the measured
     distance) and ``loss`` (0, chance that a message is lost)."""
@@ -192,20 +193,20 @@ class KilobotNeighborSensor(Sensor):
         self.noise = args.float("noise", 0.002)
         self.loss = args.float("loss", 0.0)
         self.crowd = args.float("crowd", 10.0)
-        self.message_values = args.int("messagevalues", 0)
+        self.message_values = args.int("message_values", 0)
         self.n_values = self.nn_values = 2 + self.message_values
-        self.readings = np.zeros((world.E, world.N, self.n_values))
+        self.readings = np.zeros((world.num_envs, world.num_robots, self.n_values))
 
     def update(self) -> None:
         w = self.world
-        sent = np.zeros((w.E, w.N, 0))
+        sent = np.zeros((w.num_envs, w.num_robots, 0))
         if self.message_values:
             radio = self.robot.actuator_by_type(KilobotMessageActuator)
             if radio is None or radio.values < self.message_values:
                 raise ValueError(f"KilobotNeighborSensor reads {self.message_values} message values: the robot needs a "
                                  f"KilobotMessageActuator with values={self.message_values} or more")
             sent = radio.sent
-        self.readings = np.zeros((w.E, w.N, self.n_values))
+        self.readings = np.zeros((w.num_envs, w.num_robots, self.n_values))
         _hear_neighbors(w.robot_pos, w.robot_active & w.robot_working, float(self.range), float(self.noise), float(self.loss),
                         float(self.crowd), sent, self.message_values, self.readings)
 

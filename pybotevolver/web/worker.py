@@ -49,8 +49,8 @@ class Progress:
 def train_evolution(cfg, progress: Progress) -> None:
     from ..evolution.evolution import create_evolution
     evo = create_evolution(cfg, quiet=True)
-    robots = cfg["--robots"].int("numberofrobots")
-    per_network = evo.population.samples * evo.env_steps * robots
+    robots = cfg["--robots"].int("num_robots")
+    per_network = evo.population.episodes * evo.env_steps * robots
     tested = [0]
 
     def on_generation(pop):
@@ -71,9 +71,9 @@ def train_rl(cfg, folder: str, progress: Progress) -> None:
     rl = cfg["--rl"]
     os.makedirs(os.path.join(folder, "policies", "checkpoints"), exist_ok=True)
     cfg.save(os.path.join(folder, "_arguments.conf"))
-    sim = RobotSimulation(cfg, worlds=rl.int("worlds"), seed=cfg.random_seed)
+    sim = RobotSimulation(cfg, num_envs=rl.int("num_envs"), seed=cfg.random_seed)
     hidden = [int(x) for x in rl.str("hidden").split(";")]
-    trainer = MultiGroupPPO(sim, hidden=hidden, learning_rate=rl.float("learningrate"), gamma=rl.float("gamma"),
+    trainer = MultiGroupPPO(sim, hidden=hidden, learning_rate=rl.float("learning_rate"), gamma=rl.float("gamma"),
                             seed=cfg.random_seed, verbose=0, **extra_kwargs(rl.sub("ppo")))
     count = [0]
 

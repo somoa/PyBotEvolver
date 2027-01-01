@@ -13,8 +13,8 @@ def _run(net, x, steps=5):
     return np.stack(outs)
 
 
-@pytest.mark.parametrize("cls,args", [(networks.CTRNNMultilayer, "hiddennodes=4"),
-                                      (networks.MultilayerPerceptron, "hiddennodes=3")])
+@pytest.mark.parametrize("cls,args", [(networks.CTRNNMultilayer, "hidden_nodes=4"),
+                                      (networks.MultilayerPerceptron, "hidden_nodes=3")])
 def test_compiled_matches_numpy(cls, args, monkeypatch):
     rng = np.random.default_rng(1)
     E, N, A, C = 3, 2, 5, 2
@@ -32,4 +32,4 @@ def test_compiled_matches_numpy(cls, args, monkeypatch):
 
 def test_genome_lengths():
     assert networks.CTRNNMultilayer(10, 3, Args("")).genome_length == 103  # as JBotEvolver
-    assert networks.MultilayerPerceptron(4, 2, Args("hiddennodes=5")).genome_length == 5 * 5 + 6 * 2
+    assert networks.MultilayerPerceptron(4, 2, Args("hidden_nodes=5")).genome_length == 5 * 5 + 6 * 2

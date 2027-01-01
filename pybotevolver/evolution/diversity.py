@@ -135,21 +135,21 @@ class NoveltySearchPopulation(Population):
     """Evolution that rewards behaving differently. The novelty of a genome is its average distance,
     in behaviour, to its ``neighbours`` most similar ones among the population and an archive of
     past behaviours. Parents are chosen by a mix of novelty and fitness, both scaled to 0..1 within
-    the generation: ``noveltyweight`` 1 is pure novelty search, 0 plain evolution. The fittest
+    the generation: ``novelty_weight`` 1 is pure novelty search, 0 plain evolution. The fittest
     genome is always copied unchanged, so good solutions are not lost on the way."""
 
     uses_behaviour = True
 
     def __init__(self, args, genome_length):
         super().__init__(args, genome_length)
-        self.novelty_weight = args.float("noveltyweight", 0.5)
+        self.novelty_weight = args.float("novelty_weight", 0.5)
         self.neighbours = args.int("neighbours", 15)
-        self.archive_rate = args.float("archiverate", 0.05)
-        self.archive_size = args.int("archivesize", 2000)
+        self.archive_rate = args.float("archive_rate", 0.05)
+        self.archive_size = args.int("archive_size", 2000)
         self.parents = args.int("parents", max(2, self.size // 5))
         self.elites = args.int("elites", 2)
         if not 0 <= self.novelty_weight <= 1:
-            raise ValueError("noveltyweight must be between 0 and 1")
+            raise ValueError("novelty_weight must be between 0 and 1")
         if self.neighbours < 1 or self.parents < 1:
             raise ValueError("neighbours and parents must be at least 1")
         if self.elites + 1 >= self.size:
@@ -221,7 +221,7 @@ class MapElitesPopulation(Population):
 
     def sample_seeds(self):
         rng = np.random.default_rng(self.map_seed)
-        return rng.integers(0, 2 ** 62, size=self.samples_per_chromosome())
+        return rng.integers(0, 2 ** 62, size=self.episodes_per_genome())
 
     def set_fitness(self, fitness):
         self.fitness = np.asarray(fitness, dtype=float).copy()

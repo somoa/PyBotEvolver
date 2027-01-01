@@ -35,7 +35,7 @@ def test_cones_match_the_angles_even_on_their_edges(half):
 
 @pytest.mark.skipif(sensors.wall_rays_nb is None, reason="compares the compiled kernel with NumPy")
 def test_wall_rays_match_numpy(monkeypatch):
-    sim = make_simulator(load_config("examples/walls.conf"), seeds=range(20))
+    sim = make_simulator(load_config("examples/walls.conf"), seed=range(20))
     w = sim.world
     rng = np.random.default_rng(1)
     w.robot_pos[:] = rng.uniform(-0.6, 0.6, w.robot_pos.shape) * (w.width, w.height)
@@ -51,7 +51,7 @@ def test_wall_rays_match_numpy(monkeypatch):
 
 def test_proximity_sees_everything_within_reach():
     """Against the same rays cast at every body."""
-    sim = make_simulator(load_config("examples/thymio.conf", "--robots +numberofrobots=6"), seeds=range(30))
+    sim = make_simulator(load_config("examples/thymio.conf", "--robots +num_robots=6"), seed=range(30))
     w = sim.world
     rng = np.random.default_rng(2)
     w.robot_pos[:] = rng.uniform(-0.3, 0.3, w.robot_pos.shape)
@@ -59,7 +59,7 @@ def test_proximity_sees_everything_within_reach():
     s = next(s for s in sim.robot.sensors if isinstance(s, thymio.ThymioProximitySensor))
     s.update()
     assert s.readings.any() and not s.readings.all()
-    for e, n, k in np.ndindex(5, w.N, len(s.angles)):
+    for e, n, k in np.ndindex(5, w.num_robots, len(s.angles)):
         o = w.robot_ori[e, n]
         x = w.robot_pos[e, n, 0] + np.cos(o) * s.PLACES[k, 0] - np.sin(o) * s.PLACES[k, 1]
         y = w.robot_pos[e, n, 1] + np.sin(o) * s.PLACES[k, 0] + np.cos(o) * s.PLACES[k, 1]
@@ -67,7 +67,7 @@ def test_proximity_sees_everything_within_reach():
         for q in range(s.rays):
             a = o + s.angles[k] + s.opening[e] * (q / (s.rays - 1) - 0.5)
             ray = (x, y, np.cos(a), np.sin(a))
-            for j in range(w.N):
+            for j in range(w.num_robots):
                 if j != n:
                     best = min(best, thymio._ray_disc(*ray, *w.robot_pos[e, j], w.robot_radius))
             for p in np.flatnonzero(w.prey_enabled[e]):
@@ -103,7 +103,7 @@ def test_worlds_with_the_same_seed_draw_the_same_numbers():
 
 
 def test_3d_obstacles_keep_apart():
-    w = make_simulator(load_config("examples/navigation3d.conf"), seeds=[1, 2, 1, 4]).world
+    w = make_simulator(load_config("examples/navigation3d.conf"), seed=[1, 2, 1, 4]).world
     o = w.obstacles
     real = o[..., 0] < 100
     d = np.linalg.norm(o[:, :, None, :3] - o[:, None, :, :3], axis=-1)

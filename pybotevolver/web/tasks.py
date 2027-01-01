@@ -106,13 +106,13 @@ def _near(r, what, reach):
 
 
 def _cone(cls, sid, rng, p):
-    return f"{cls}_{sid}=(classname={cls}, id={sid}, range={rng}, numbersensors={p['cones']}, angle={360 / p['cones']:g})"
+    return f"{cls}_{sid}=(classname={cls}, id={sid}, range={rng}, num_sensors={p['cones']}, angle={360 / p['cones']:g})"
 
 
 def _own(r, p):
     """The robot's own short-range sensors, when they are on."""
     if r["id"] == "kilobot":
-        return [f"KilobotNeighborSensor_9=(classname=KilobotNeighborSensor, id=9, messagevalues={int(p['talk'])})"]
+        return [f"KilobotNeighborSensor_9=(classname=KilobotNeighborSensor, id=9, message_values={int(p['talk'])})"]
     if p.get("proximity"):
         return [f"{r['proximity']}_9=(classname={r['proximity']}, id=9)"]
     return []
@@ -131,10 +131,10 @@ def _light(r, p):
         sensors = [_cone("LightTypeSensor", 1, p["light_range"], p)]
     if p.get("see_robots"):
         sensors.append(_cone("RobotSensor", 2, 1, p))
-    env = f"classname=PhototaxisEnvironment, mindistance={0.3 * size:g}, margin={0.075 * size:g}, lightradius={0.025 * size:g}"
+    env = f"classname=PhototaxisEnvironment, min_distance={0.3 * size:g}, margin={0.075 * size:g}, light_radius={0.025 * size:g}"
     goal = "PhototaxisEvaluationFunction" if p["goal"] == "seek" else "PhotophobiaEvaluationFunction"
     # Kilobots crowd around the lamp and push each other, as real ones do
-    return sensors, env, f"classname={goal}" + (", wallpenalty=0" if r["id"] == "kilobot" else ""), None
+    return sensors, env, f"classname={goal}" + (", wall_penalty=0" if r["id"] == "kilobot" else ""), None
 
 
 def _gather(r, p):
@@ -145,9 +145,9 @@ def _gather(r, p):
 def _spread(r, p):
     sensors = [] if r["id"] == "kilobot" else [_cone("RobotSensor", 1, p["robot_range"], p)]
     if p.get("see_walls"):
-        sensors.append(f"WallRaySensor_2=(classname=WallRaySensor, id=2, range=1, numbersensors={p['cones']}, "
-                       f"angle={360 / p['cones']:g}, numberofrays=3)")
-    return (sensors, f"classname=ScatteredEnvironment, startradius={_start_radius(r, p):g}",
+        sensors.append(f"WallRaySensor_2=(classname=WallRaySensor, id=2, range=1, num_sensors={p['cones']}, "
+                       f"angle={360 / p['cones']:g}, num_rays=3)")
+    return (sensors, f"classname=ScatteredEnvironment, start_radius={_start_radius(r, p):g}",
             f"classname=CoverageEvaluationFunction, radius={p['radius']}, cell={p['size'] / 20:g}", None)
 
 
@@ -156,8 +156,8 @@ def _forage(r, p):
                _cone("PreySensor", 3, p["prey_range"], p)]
     if p.get("see_robots"):
         sensors.append(_cone("RobotSensor", 4, 0.5, p))
-    env = (f"classname=RoundForageEnvironment, numberofpreys={p['prey']}, nestlimit={p['nest']}, "
-           f"foragelimit={0.45 * p['size']:g}, startspread={0.9 * p['nest']:g}")
+    env = (f"classname=RoundForageEnvironment, num_prey={p['prey']}, nest_limit={p['nest']}, "
+           f"forage_limit={0.45 * p['size']:g}, start_spread={0.9 * p['nest']:g}")
     return sensors, env, "classname=ForagingEvaluationFunction", "GuidedForagingEvaluationFunction"
 
 
@@ -211,19 +211,19 @@ def _flying(p, sensors, sid):
 
 def _ball(cls, sid, rng):
     """Cones all around the robot: below, level and above, in four directions."""
-    return f"{cls}_{sid}=(classname={cls}, id={sid}, range={rng:g}, numbersensors=4, angle=100, elevations=(-50,0,50))"
+    return f"{cls}_{sid}=(classname={cls}, id={sid}, range={rng:g}, num_sensors=4, angle=100, elevations=(-50,0,50))"
 
 
 def _cross(r, p):
-    env = f"classname=Navigation3DEnvironment, length={p['size']}, ceiling=3, numberofobstacles={p['obstacles']}"
+    env = f"classname=Navigation3DEnvironment, length={p['size']}, ceiling=3, num_obstacles={p['obstacles']}"
     return _flying(p, [_ball("NestSensor", 1, 1.6 * p["size"])], 2), env, "classname=Navigation3DEvaluationFunction", None
 
 
 def _hover(r, p):
     sensors = ["PreyCarriedSensor_1=(classname=PreyCarriedSensor, id=1)", _ball("NestSensor", 2, p["size"]),
                _ball("PreySensor", 3, p["prey_range"])]
-    env = (f"classname=AerialForageEnvironment, numberofpreys={p['prey']}, nestlimit={p['nest']}, "
-           f"foragelimit={p['size'] / 2 - 0.5:g}, ceiling=3, numberofobstacles={p['obstacles']}")
+    env = (f"classname=AerialForageEnvironment, num_prey={p['prey']}, nest_limit={p['nest']}, "
+           f"forage_limit={p['size'] / 2 - 0.5:g}, ceiling=3, num_obstacles={p['obstacles']}")
     return _flying(p, sensors, 4), env, "classname=ForagingEvaluationFunction", "GuidedForagingEvaluationFunction"
 
 
@@ -475,15 +475,15 @@ def build_config(setup: Dict[str, Any], output: str = "", workers: int = 1) -> C
         if w["talk"]:
             actuators.append("KilobotMessageActuator_3=(classname=KilobotMessageActuator, id=3, values=1)")
     else:
-        actuators = [f"TwoWheelActuator_1=(classname=TwoWheelActuator, id=1, maxspeed={r['speed'] or w['speed']})"]
+        actuators = [f"TwoWheelActuator_1=(classname=TwoWheelActuator, id=1, max_speed={r['speed'] or w['speed']})"]
     if "prey" in w:
-        # without stoprobot=0, a robot that always tries to pick something up never moves
+        # without stop_robot=0, a robot that always tries to pick something up never moves
         reach = 0.2 if r.get("flies") else 0.1
-        actuators.append(f"PreyPickerActuator_2=(classname=PreyPickerActuator, id=2, stoprobot=0, maxpickdistance={reach})")
+        actuators.append(f"PreyPickerActuator_2=(classname=PreyPickerActuator, id=2, stop_robot=0, max_pick_distance={reach})")
     evolving = setup["method"] == "evolution"
     if evolving:
         growing = m["selection"] == "neat"
-        net = "classname=GraphNetwork, hiddennodes=10" if growing else f"classname={NETWORKS[m['network']]}, hiddennodes={m['hidden']}"
+        net = "classname=GraphNetwork, hidden_nodes=10" if growing else f"classname={NETWORKS[m['network']]}, hidden_nodes={m['hidden']}"
         policy = f"policy=(classname=NetworkPolicy, network=({net}))"
     else:
         score = f"classname={reward}" if reward else evaluation
@@ -496,7 +496,7 @@ def build_config(setup: Dict[str, Any], output: str = "", workers: int = 1) -> C
     else:
         controller = f"classname=PolicyController, network=(inputs=auto, outputs=auto), {policy}"
     lines = [
-        "--robots classname=%s, numberofrobots=%d%s, sensors=(%s), actuators=(%s)"
+        "--robots classname=%s, num_robots=%d%s, sensors=(%s), actuators=(%s)"
         % (r["classname"], w["robots"], ", downwash=1" if w.get("downwash") else "", ", ".join(sensors), ", ".join(actuators)),
         f"--controllers {controller}",
         f"--environment {env}{walls}, steps={steps}",
@@ -508,18 +508,18 @@ def build_config(setup: Dict[str, Any], output: str = "", workers: int = 1) -> C
     if evolving:
         kind = POPULATIONS[m["selection"]]
         lines.append(f"--behaviour classname=SwarmBehaviour, features={';'.join(x['feature'] for x in t['traits'])}")
-        own = "" if m["selection"] == "cma" else f", mutationrate={m['mutation']}"
+        own = "" if m["selection"] == "cma" else f", mutation_rate={m['mutation']}"
         if growing:
-            own += f", addneuron={0.1 * m['growth']:g}, addconnection={0.2 * m['growth']:g}"
+            own += f", add_neuron={0.1 * m['growth']:g}, add_connection={0.2 * m['growth']:g}"
         lines += [f"--population classname={kind}, size={m['population']}, generations={m['generations']}, "
-                  f"samples={m['samples']}{own}",
+                  f"episodes={m['samples']}{own}",
                   "--evolution classname=GenerationalEvolution",
                   f"--executor classname=ParallelTaskExecutor, workers={workers}"]
     else:
         worlds = rl_worlds(w["robots"])
         experience = max(m["experience"] * 1000, 2 * steps * worlds * w["robots"])  # at least two episodes
-        lines.append(f"--rl trainer=multigroup, timesteps={experience}, worlds={worlds}, "
-                     f"hidden={m['hidden']};{m['hidden']}, learningrate={m['learning_rate']}, gamma={m['horizon']}, "
+        lines.append(f"--rl trainer=multigroup, timesteps={experience}, num_envs={worlds}, "
+                     f"hidden={m['hidden']};{m['hidden']}, learning_rate={m['learning_rate']}, gamma={m['horizon']}, "
                      f"ppo=(n_steps=100, batch_size={max(256, worlds * w['robots'] * 20)}, log_std={m['exploration']})")
     return parse_conf_string("\n".join(lines))
 

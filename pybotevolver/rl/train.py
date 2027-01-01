@@ -2,7 +2,7 @@
 
 The experiment's ``--rl`` section picks the trainer and its settings::
 
-    --rl trainer=auto, algorithm=PPO, timesteps=500000, worlds=32, hidden=64;64,
+    --rl trainer=auto, algorithm=PPO, timesteps=500000, num_envs=32, hidden=64;64,
          sb3=(n_steps=200, batch_size=1600)
 
 Trainers:
@@ -62,12 +62,14 @@ def _hidden(rl: Args):
 class _Log:
     """Writes ``_rl.log`` and prints progress."""
 
-    def __init__(self, folder: Optional[str], groups, quiet: bool):
+    def __init__(self, folder: Optional[str], groups, quiet: bool, on_episode=None):
         self.path = os.path.join(folder, "_rl.log") if folder else None
         self.groups = list(groups)
         self.quiet = quiet
         self.start = time.time()
         self.episodes = 0
+        self.on_episode = on_episode
+        self.stopped = False
         if self.path:
             with open(self.path, "w") as f:
                 f.write("# timesteps episode fitness_mean fitness_max " + " ".join(f"return_{g}" for g in self.groups)
@@ -87,6 +89,10 @@ class _Log:
             rs = "  ".join(f"{g}={r:.3f}" for g, r in zip(self.groups, rets))
             print(f"episode {self.episodes:>5}{who}  steps {timesteps:>10,}  fitness mean {fm:.4f} max {fx:.4f}  "
                   f"return {rs}  ({time.time() - self.start:.0f}s)", flush=True)
+        if self.on_episode is not None:
+            scores = fitness if fitness is not None else np.concatenate([np.ravel(v) for v in returns.values()])
+            if self.on_episode(timesteps, scores) is False:
+                self.stopped = True
 
 
 def set_group_policy(config: Config, group: str, policy: Args) -> None:
@@ -121,8 +127,8 @@ def _sb3_model(rl: Args, env, seed: int, folder: Optional[str]):
     activation = {"tanh": nn.Tanh, "relu": nn.ReLU, "elu": nn.ELU}[(rl.str("activation", "tanh") or "tanh").lower()]
     kwargs = dict(policy_kwargs=dict(net_arch=_hidden(rl), activation_fn=activation), seed=seed, verbose=0,
                   device=rl.str("device", "cpu"))
-    if rl.float("learningrate") is not None:
-        kwargs["learning_rate"] = rl.float("learningrate")
+    if rl.float("learning_rate") is not None:
+        kwargs["learning_rate"] = rl.float("learning_rate")
     if rl.float("gamma") is not None:
         kwargs["gamma"] = rl.float("gamma")
     if rl.str("tensorboard") and folder:
@@ -161,15 +167,19 @@ def _sb3_callback(log: _Log, group: str, folder: Optional[str], checkpoint: int,
             if checkpoint and folder and self.num_timesteps >= self.next_checkpoint:
                 self.model.save(os.path.join(folder, "policies", "checkpoints", f"{group}_{self.num_timesteps}.zip"))
                 self.next_checkpoint = (self.num_timesteps // checkpoint + 1) * checkpoint
-            return True
+            return not log.stopped
 
     return Callback()
 
 
 def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[int] = None,
-             worlds: Optional[int] = None, trainer: Optional[str] = None, seed: Optional[int] = None,
-             quiet: bool = False) -> dict:
-    """Train the learning groups of ``config`` (see the module documentation).
+             num_envs: Optional[int] = None, trainer: Optional[str] = None, seed: Optional[int] = None,
+             quiet: bool = False, on_episode=None) -> dict:
+    """Train the learning groups of ``config`` (see the module documentation). This is the part of
+    :func:`pybotevolver.train` that does reinforcement learning.
+
+    ``on_episode(timesteps, scores)`` is called with the fitness of every world when an episode ends, or the
+    summed rewards without an evaluation function. Training stops, and is saved, when it returns False.
 
     Returns a dict with ``policies`` (the saved file of every trained group), ``config``
     (the path of ``_policy.conf``; both need an output folder) and ``trainer`` (the trained
@@ -178,7 +188,7 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
     rl = (config.get("--rl") or Args()).copy()
     folder = output or config.value("--output")
     timesteps = int(timesteps or rl.float("timesteps", 100000))
-    worlds = int(worlds or rl.int("worlds", 16))
+    num_envs = int(num_envs or rl.int("num_envs", 16))
     seed = int(seed if seed is not None else rl.int("seed", config.random_seed))
     checkpoint = rl.int("checkpoint", 0)
     learn = rl.str("learn")
@@ -189,7 +199,7 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
         config.save(os.path.join(folder, "_arguments.conf"))
         config.source = os.path.join(folder, "_arguments.conf")
 
-    probe = RobotSimulation(config, worlds=1, learn=learn)
+    probe = RobotSimulation(config, num_envs=1, learn=learn)
     groups = probe.learn
     if not groups:
         raise ValueError("No robot group to train: every group already has a trained policy (use learn=...)")
@@ -200,9 +210,9 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
         from stable_baselines3.common.vec_env import VecMonitor
         from ..controllers.policies import SB3Policy
         from .vec_env import RobotVecEnv
-    log = _Log(folder, [g.name for g in probe.controller.groups], quiet)
+    log = _Log(folder, [g.name for g in probe.controller.groups], quiet, on_episode)
     if not quiet:
-        print(f"Training {', '.join(groups)} with {trainer} for {timesteps:,} steps on {worlds} worlds")
+        print(f"Training {', '.join(groups)} with {trainer} for {timesteps:,} steps on {num_envs} worlds")
     out_cfg = rl_config(config)
     saved: Dict[str, str] = {}
     result: dict = {"policies": saved, "config": None, "trainer": None}
@@ -214,7 +224,7 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
         if len(groups) != 1:
             raise ValueError(f"trainer=sb3 trains one group, but {groups} can learn: use multigroup or alternating")
         g = groups[0]
-        env = VecMonitor(RobotVecEnv(config, worlds=worlds, group=g, seed=seed))
+        env = VecMonitor(RobotVecEnv(config, num_worlds=num_envs, group=g, seed=seed))
         model = _sb3_model(rl, env, seed, folder)
         model.learn(timesteps, callback=_sb3_callback(log, g, folder, checkpoint))
         if folder:
@@ -226,18 +236,20 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
 
     elif trainer == "alternating":
         rounds = rl.int("rounds", 10)
-        sims = {g: RobotSimulation(config, worlds=worlds, learn=[g], seed=seed + k) for k, g in enumerate(groups)}
+        sims = {g: RobotSimulation(config, num_envs=num_envs, learn=[g], seed=seed + k) for k, g in enumerate(groups)}
         envs = {g: VecMonitor(RobotVecEnv(config, group=g, simulation=sims[g])) for g in groups}
         models = {g: _sb3_model(rl, envs[g], seed + k, folder) for k, g in enumerate(groups)}
         for g in groups:  # the other learning groups act with the models being trained
             for h in groups:
                 if h != g:
                     sims[g].set_policy(h, SB3Policy.from_model(models[h], sims[g].n_inputs, sims[g].n_outputs,
-                                                               worlds, sims[g].group_size(h)))
+                                                               num_envs, sims[g].group_size(h)))
         per_round = max(1, timesteps // (rounds * len(groups)))
         done = {"steps": 0}
         for r in range(rounds):
             for g in groups:
+                if log.stopped:
+                    break
                 before = models[g].num_timesteps
                 models[g].learn(per_round, reset_num_timesteps=False,
                                 callback=_sb3_callback(log, g, folder, checkpoint,
@@ -253,10 +265,10 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
 
     elif trainer in ("multigroup", "ppo"):
         from .ppo import MultiGroupPPO
-        sim = RobotSimulation(config, worlds=worlds, learn=groups, seed=seed)
+        sim = RobotSimulation(config, num_envs=num_envs, learn=groups, seed=seed)
         kwargs = dict(hidden=_hidden(rl), activation=rl.str("activation", "tanh"), seed=seed, verbose=0)
-        if rl.float("learningrate") is not None:
-            kwargs["learning_rate"] = rl.float("learningrate")
+        if rl.float("learning_rate") is not None:
+            kwargs["learning_rate"] = rl.float("learning_rate")
         if rl.float("gamma") is not None:
             kwargs["gamma"] = rl.float("gamma")
         kwargs.update(extra_kwargs(rl.sub("ppo")))
@@ -270,7 +282,7 @@ def train_rl(config: Config, output: Optional[str] = None, timesteps: Optional[i
                 for g in groups:
                     t.save(g, os.path.join(folder, "policies", "checkpoints", f"{g}_{t.num_timesteps}.pt"))
                 next_cp[0] = (t.num_timesteps // checkpoint + 1) * checkpoint
-            return True
+            return not log.stopped
 
         trainer_obj.learn(timesteps, callback=cb)
         for g in groups:

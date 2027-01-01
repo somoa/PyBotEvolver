@@ -64,21 +64,21 @@ class SidesBehaviour(Behaviour):
 
     def __init__(self, simulator, args):
         super().__init__(simulator, args)
-        self.total = np.zeros((simulator.world.E, 2))
+        self.total = np.zeros((simulator.world.num_envs, 2))
 
     def update(self, simulator):
         w = simulator.world
         self.total[:, 0] += (w.robot_pos[..., 0] < 0).mean(-1) / w.steps
         self.total[:, 1] += (w.robot_pos[..., 1] > 0).mean(-1) / w.steps
 
-    def get_behaviour(self):
+    def behaviour(self):
         return self.total          # (worlds, 2), from 0 to 1
 ```
 
 ## MAP-Elites
 
 ```text
---population classname=MapElitesPopulation, size=100, samples=2, generations=60, bins=10
+--population classname=MapElitesPopulation, size=100, episodes=2, generations=60, bins=10
 ```
 
 Each behaviour value is cut into `bins` parts, which makes a grid of cells. Every generation,
@@ -101,7 +101,7 @@ The log's Highest, Average and Lowest describe the map, not the children.
 ## Novelty search
 
 ```text
---population classname=NoveltySearchPopulation, size=100, samples=2, generations=60, noveltyweight=0.5
+--population classname=NoveltySearchPopulation, size=100, episodes=2, generations=60, novelty_weight=0.5
 ```
 
 The novelty of a genome is the average distance between its behaviour and the most similar ones,
@@ -109,10 +109,10 @@ in the population and in an archive of past behaviours.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `noveltyweight` | 0.5 | 1 selects on novelty alone, the original novelty search. 0 selects on fitness alone. In between, both are scaled to 0–1 in each generation and mixed. |
+| `novelty_weight` | 0.5 | 1 selects on novelty alone, the original novelty search. 0 selects on fitness alone. In between, both are scaled to 0–1 in each generation and mixed. |
 | `neighbours` | 15 | How many of the most similar behaviours to compare with |
-| `archiverate` | 0.05 | Chance that a genome's behaviour enters the archive |
-| `archivesize` | 2000 | The oldest behaviours leave a full archive |
+| `archive_rate` | 0.05 | Chance that a genome's behaviour enters the archive |
+| `archive_size` | 2000 | The oldest behaviours leave a full archive |
 | `parents` | a fifth of `size` | Genomes that are copied and mutated |
 | `elites` | 2 | Genomes copied unchanged. The fittest one is always copied too. |
 
@@ -132,13 +132,13 @@ lucky genomes, because nothing was tested again.
 In Python:
 
 ```python
-from pybotevolver import load_config, behaviour_map, post_evaluate
+from pybotevolver import behaviour_map, evaluate, load_config
 
-cfg = load_config("runs/detour/_showbest_current.conf")
-m = behaviour_map(cfg)                  # also: population.map after evolve(cfg) with MAP-Elites
+cfg = load_config("runs/detour")
+m = behaviour_map(cfg)                  # also: train(cfg).population.map with MAP-Elites
 m.plot()
 for cell in m.solutions(4):             # good cells (80% of the best or more) far from each other
-    print(cell, m.fitness[cell], post_evaluate(cfg, m.genome(cell), samples=50).mean())
+    print(cell, m.fitness[cell], evaluate(cfg, m.genome(cell), episodes=50).mean())
 ```
 
 `m.coverage` is the share of filled cells, and `m.qd_score` the sum of their fitness, the usual

@@ -97,7 +97,7 @@ class MultiNeuronRobotColorNNOutput(NNOutput):
 
     def __init__(self, actuator, args=None):
         super().__init__(actuator, args)
-        self.n = args.int("numberofcolors", 4) if args is not None else 4
+        self.n = args.int("num_colors", 4) if args is not None else 4
 
     def apply(self, v):
         a = self.actuator

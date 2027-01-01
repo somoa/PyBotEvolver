@@ -17,7 +17,7 @@ world = maze["--environment"]
 world.set("walls", "0,0.3,0.1,2; -0.5,-0.7,1.1,0.1")            # two walls, with a ; between them
 world.set("lightposition", "1.4,0.3")
 world.set("startposition", "-1.2,0.3")
-world.set("startspread", 0.4)                                  # robots start within 0.4 m of that point
+world.set("start_spread", 0.4)                                  # robots start within 0.4 m of that point
 
 
 def to_the_light(me):

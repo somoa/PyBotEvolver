@@ -6,7 +6,7 @@ import difflib
 import re
 from typing import Any, Dict, List, Optional
 
-WALLS = '"WallRaySensor", range=1, numbersensors=8, angle=45'
+WALLS = '"WallRaySensor", range=1, num_sensors=8, angle=45'
 IMPORTS = {"np": "import numpy as np", "plt": "import matplotlib.pyplot as plt",
            **{n: f"from pybotevolver import {n}" for n in ("load_config", "parse_conf_string", "make_simulator")},
            **{n: f"from pybotevolver.studio import {n}" for n in ("watch", "train", "evaluate", "curves", "by_hand", "with_fitness", "with_sensor")}}
