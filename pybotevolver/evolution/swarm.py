@@ -15,19 +15,19 @@ class FlockingEvaluationFunction(_PerRobotEvaluationFunction):
     seconds, as a share of the farthest it could get, so turning on the spot or in small circles
     counts for little. Every step each robot scores, for every other robot within ``distance``
     (1.0), how well their velocities agree (the dot product, 1 when both go straight the same
-    way at top speed), averaged over all the other robots, minus ``collisionpenalty`` (0.2)
+    way at top speed), averaged over all the other robots, minus ``collision_penalty`` (0.2)
     while touching something. The fitness is the average over robots and steps, at most 1.
-    ``maxspeed`` is the robots' top speed; by default it is read from the TwoWheelActuator."""
+    ``max_speed`` is the robots' top speed; by default it is read from the TwoWheelActuator."""
 
     def __init__(self, simulator, args):
         super().__init__(simulator, args)
         from ..sim.actuators import TwoWheelActuator
         w = simulator.world
         self.distance = args.float("distance", 1.0)
-        self.penalty = args.float("collisionpenalty", 0.2)
+        self.penalty = args.float("collision_penalty", 0.2)
         self.window = max(1, int(round(args.float("window", 5.0) / w.dt)))
         wheels = simulator.robot.actuator_by_type(TwoWheelActuator)
-        self.max_speed = args.float("maxspeed", wheels.max_speed if wheels is not None else 0.1)
+        self.max_speed = args.float("max_speed", wheels.max_speed if wheels is not None else 0.1)
         self.trail = [w.robot_pos.copy()]
 
     def velocity(self) -> np.ndarray:
@@ -41,10 +41,11 @@ class FlockingEvaluationFunction(_PerRobotEvaluationFunction):
         if len(self.trail) > self.window + 1:
             self.trail.pop(0)
         v = self.velocity()
-        agree = np.clip(np.einsum("enk,emk->enm", v, v), 0, 1)
+        x, y = v[..., 0], v[..., 1]
+        agree = np.clip(x[:, :, None] * x[:, None, :] + y[:, :, None] * y[:, None, :], 0, 1)
         others = np.maximum(w.robot_active.sum(-1) - 1, 1)[:, None]
         s = np.where(pairwise(w) < self.distance, agree, 0.0).sum(-1) / others
-        self.robot_fitness += np.where(w.robot_active, s - self.penalty * w.collided, 0.0) / w.steps
+        self.robot_total += np.where(w.robot_active, s - self.penalty * w.collided, 0.0) / w.steps
 
 
 def largest_group(linked: np.ndarray) -> np.ndarray:
@@ -79,7 +80,7 @@ class DispersionEvaluationFunction(_PerRobotEvaluationFunction):
         ok = w.robot_active & ~w.collided
         if self.link > 0:
             ok &= largest_group(d < self.link)
-        self.robot_fitness += np.where(ok, s, 0.0) / w.steps
+        self.robot_total += np.where(ok, s, 0.0) / w.steps
 
 
 @register("evaluation")
@@ -99,7 +100,7 @@ class CollectiveTransportEvaluationFunction(EvaluationFunction):
         way = np.maximum(env.start_distance - env.target_radius, 1e-6)
         progress = np.clip((env.start_distance - env.distance()) / way, 0, 1)
         share = env.pushing().sum(-1) / np.maximum(w.robot_active.sum(-1), 1)
-        self.fitness += (progress + self.contact * share) / w.steps
+        self.total += (progress + self.contact * share) / w.steps
 
 
 @register("evaluation")
@@ -114,7 +115,7 @@ class HuntingEvaluationFunction(EvaluationFunction):
         w = simulator.world
         self.approach = args.float("approach", 1.0)
         self.distance = args.float("distance", w.width / 2)
-        self.close = np.zeros((w.E, w.N))
+        self.close = np.zeros((w.num_envs, w.num_robots))
 
     def update(self, simulator):
         w, k = simulator.world, simulator.environment.n_predators
@@ -123,18 +124,18 @@ class HuntingEvaluationFunction(EvaluationFunction):
         near = np.clip(1 - (nearest - touching) / (self.distance - touching), 0, 1)
         self.close[:, :k] += near / (w.steps * k)
 
-    def get_robot_fitness(self):
+    def robot_fitness(self):
         env = self.simulator.environment
         return np.where(env.hunts, env.catches, 0.0) + self.approach * self.close
 
-    def get_fitness(self):
-        return self.fitness + self.get_robot_fitness().sum(-1)
+    def fitness(self):
+        return self.total + self.robot_fitness().sum(-1)
 
 
 @register("evaluation")
 class EvasionEvaluationFunction(EvaluationFunction):
     """The prey's side of a PredatorPreyEnvironment. Each prey scores the share of the trial it is
-    in the game, minus ``penalty`` (1) every time it is caught, minus ``wallpenalty`` (0.5) times
+    in the game, minus ``penalty`` (1) every time it is caught, minus ``wall_penalty`` (0.5) times
     the share of the trial it spends touching a wall or another robot. The fitness is the
     average over the prey."""
 
@@ -142,17 +143,17 @@ class EvasionEvaluationFunction(EvaluationFunction):
         super().__init__(simulator, args)
         w = simulator.world
         self.penalty = args.float("penalty", 1.0)
-        self.wall_penalty = args.float("wallpenalty", 0.5)
-        self.alive = np.zeros((w.E, w.N))
+        self.wall_penalty = args.float("wall_penalty", 0.5)
+        self.alive = np.zeros((w.num_envs, w.num_robots))
 
     def update(self, simulator):
         w, env = simulator.world, simulator.environment
         self.alive += np.where(w.robot_active & ~env.hunts, 1 - self.wall_penalty * w.collided, 0.0) / w.steps
 
-    def get_robot_fitness(self):
+    def robot_fitness(self):
         env = self.simulator.environment
         return np.where(env.hunts, 0.0, self.alive - self.penalty * env.catches)
 
-    def get_fitness(self):
+    def fitness(self):
         env = self.simulator.environment
-        return self.fitness + self.get_robot_fitness().sum(-1) / (~env.hunts).sum()
+        return self.total + self.robot_fitness().sum(-1) / (~env.hunts).sum()

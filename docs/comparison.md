@@ -24,7 +24,7 @@ it for that method only:
 ```bash
 pybotevolver compare \
     "Plain=examples/phototaxis.conf" \
-    "CMA-ES=examples/phototaxis.conf --population classname=CMAESPopulation, size=20, samples=5" \
+    "CMA-ES=examples/phototaxis.conf --population classname=CMAESPopulation, size=20, episodes=5" \
     --experience same --output runs/algorithms
 ```
 
@@ -92,7 +92,7 @@ The charts need Matplotlib (`pip install -e ".[viewer]"`).
 ## An example: the answer depends on the experience
 
 We compared three methods on driving to a light (`examples/phototaxis.conf` and `phototaxis_rl.conf`; CMA-ES with
-`size=20, samples=5`), 10 runs of each, at two amounts of experience. Mean score with its 95% interval, and training time per run on
+`size=20, episodes=5`), 10 runs of each, at two amounts of experience. Mean score with its 95% interval, and training time per run on
 one core:
 
 | | 400,000 robot-steps | 4 million robot-steps |

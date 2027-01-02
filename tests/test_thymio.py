@@ -4,18 +4,18 @@ import pytest
 from pybotevolver import load_config, make_simulator, parse_conf_string
 
 BASE = """
---robots classname={robot},numberofrobots={n},
+--robots classname={robot},num_robots={n},
   sensors=(ThymioProximitySensor_1=(classname=ThymioProximitySensor,id=1{extra}),
            ThymioGroundSensor_2=(classname=ThymioGroundSensor,id=2)),
   actuators=(TwoWheelActuator_1=(classname=TwoWheelActuator,id=1,noise=0))
 --controllers classname=DummyController
---environment classname=RoundForageEnvironment,numberofpreys={p},nestlimit=0.3,steps=100{env}
+--environment classname=RoundForageEnvironment,num_prey={p},nest_limit=0.3,steps=100{env}
 --random-seed 1
 """
 
 
 def sim_for(n=1, p=0, env="", extra="", robot="Thymio2Robot", at=(1.0, 0.0)):
-    sim = make_simulator(parse_conf_string(BASE.format(n=n, p=p, env=env, extra=extra, robot=robot)), seeds=[0])
+    sim = make_simulator(parse_conf_string(BASE.format(n=n, p=p, env=env, extra=extra, robot=robot)), seed=0)
     sim.world.robot_pos[0, 0] = at
     return sim
 
@@ -107,7 +107,7 @@ def test_proximity_saturates_when_touching():
 
 
 def test_proximity_evolvable_range():
-    sim = sim_for(env=",walls=(1.1745,0,0.1,2)", extra=",evolvablerange=1")
+    sim = sim_for(env=",walls=(1.1745,0,0.1,2)", extra=",evolvable_range=1")
     sensor = sim.robot.sensors[0]
     assert sensor.number_extra_parameters() == 1
     sensor.set_extra_parameters(np.array([[0.0]]))  # half the range: the wall is just out of reach
@@ -126,11 +126,11 @@ def test_ground_sensors_straddle_the_nest_edge():
 def test_needs_a_2d_world():
     with pytest.raises(ValueError, match="2D"):
         make_simulator(parse_conf_string("--robots classname=Thymio2Robot\n--controllers classname=DummyController\n"
-                                         "--environment classname=AerialForageEnvironment"), seeds=[0])
+                                         "--environment classname=AerialForageEnvironment"), seed=0)
 
 
 def test_example_runs(example):
-    sim = make_simulator(load_config(example("thymio.conf")), seeds=[0, 1])
+    sim = make_simulator(load_config(example("thymio.conf")), seed=[0, 1])
     sim.set_genomes(np.random.default_rng(0).normal(size=(2, sim.genome_length)))
     sim.run(50)
     assert np.isfinite(sim.world.robot_pos).all()

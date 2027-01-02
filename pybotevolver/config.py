@@ -11,7 +11,46 @@ import copy
 import os
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple, Union
 
+import numpy as np
+
 Value = Union[str, "Args"]
+
+# Settings are spelled in snake_case. JBotEvolver and PyBotEvolver 0.1 wrote them as one word: those files still
+# open, because every key is translated when it is read.
+_SNAKE_CASE = """
+    add_connection add_neuron amount_food archive_rate archive_size axle_offset catch_distance
+    collision_penalty crossover_rate cutoff_angle distance_wheels enable_connection enable_fitness_threshold
+    end_steps epuck_sensors_position evolvable_angle evolvable_range eyes_angle fitness_threshold
+    fixed_initial_population flee_range forage_limit forbidden_area force_sensor_position genome_length
+    height_pole hidden_nodes ignore_disabled_sensors increase_steps_per_run initial_weights java_math
+    lateral_range learning_rate light_pole_distance light_pole_radius light_radius max_batch max_climb
+    max_pick_distance max_speed max_turn message_values min_distance motor_gain mutation_rate mutation_sigma
+    nest_distance nest_height nest_limit novelty_weight object_radius obstacle_max_radius obstacle_radius
+    parent_folder prey_angle prey_behaviour prey_distance prey_increase_distance prey_max_distance
+    prey_max_height prey_min_distance prey_min_height prey_percentage prey_speed randomize_number
+    redeploy_counter redeploy_prey reset_outputs robot_distance robot_percentage robots_needed sensor_failure
+    sensor_gain sensor_ids sensor_noise sensor_offset show_best special_wall_collisions start_method
+    start_orientation start_radius start_spread start_steps steps_per_generation stop_robot target_radius
+    time_delta total_samples turn_off variable_number wall_penalty wall_thickness weight_difference width_pole
+"""
+OLD_KEYS: Dict[str, str] = {
+    **{name.replace("_", ""): name for name in _SNAKE_CASE.split()},
+    "numberofrobots": "num_robots", "numberofpreys": "num_prey",
+    "numberofrays": "num_rays", "numbersensors": "num_sensors",
+    "numberofobstacles": "num_obstacles", "numberofcolors": "num_colors",
+    "samples": "episodes", "startsamples": "start_episodes",
+    "endsamples": "end_episodes", "samplespergeneration": "episodes_per_generation",
+    "increasesamplesperindividual": "increase_episodes_per_individual", "worlds": "num_envs",
+    "numberofgenerationsabovefitnessthresholdrequired": "threshold_generations", "densityofpreys": "prey_density",
+    "densityoffood": "food_density", "amountoffood": "amount_of_food",
+    "ignorerobottorobotcollisions": "ignore_robot_collisions", "supressmessages": "suppress_messages",
+}
+
+
+def canonical_key(key: str) -> str:
+    """The key under which a setting is stored: lower case, and the current name of a renamed setting."""
+    key = key.lower()
+    return OLD_KEYS.get(key, key)
 
 
 def _split_top_level(s: str) -> List[Tuple[str, str]]:
@@ -50,7 +89,8 @@ def _split_top_level(s: str) -> List[Tuple[str, str]]:
 class Args:
     """Ordered, case-insensitive key/value store with lazily parsed nested values.
 
-    Keys keep their original spelling for display, look-ups ignore case. Values are
+    Keys keep their original spelling for display, look-ups ignore case. Old names of settings
+    (``numberofrobots``) are replaced by the current ones (``num_robots``). Values are
     either raw strings or nested :class:`Args`. ``Args`` built from a plain value such
     as ``--random-seed 1`` keeps that raw string in :attr:`raw`.
     """
@@ -64,7 +104,7 @@ class Args:
         if isinstance(items, str):
             self.raw = items
             for k, v in _split_top_level(items):
-                if k.lower() not in self._values:  # first definition wins (as in Java)
+                if canonical_key(k) not in self._values:  # first definition wins (as in Java)
                     self._set(k, v)
         elif isinstance(items, Mapping):
             for k, v in items.items():
@@ -75,16 +115,13 @@ class Args:
 
     # -- mapping interface -------------------------------------------------------------
     def _set(self, key: str, value: Value) -> None:
-        lk = key.lower()
+        lk = canonical_key(key)
         if lk not in self._values:
-            self._keys.append(key)
-        else:
-            # keep the original spelling position
-            pass
+            self._keys.append(OLD_KEYS.get(key.lower(), key))
         self._values[lk] = value
 
     def __contains__(self, key: str) -> bool:
-        return key.lower() in self._values
+        return canonical_key(key) in self._values
 
     def __iter__(self) -> Iterator[str]:
         return iter(self._keys)
@@ -96,7 +133,7 @@ class Args:
         return list(self._keys)
 
     def items(self) -> List[Tuple[str, Value]]:
-        return [(k, self._values[k.lower()]) for k in self._keys]
+        return [(k, self._values[canonical_key(k)]) for k in self._keys]
 
     def set(self, key: str, value: Any) -> "Args":
         self._set(key, _from_python(value))
@@ -104,10 +141,10 @@ class Args:
         return self
 
     def remove(self, key: str) -> None:
-        lk = key.lower()
+        lk = canonical_key(key)
         if lk in self._values:
             del self._values[lk]
-            self._keys = [k for k in self._keys if k.lower() != lk]
+            self._keys = [k for k in self._keys if canonical_key(k) != lk]
             self.raw = self.to_string()
 
     def copy(self) -> "Args":
@@ -115,13 +152,13 @@ class Args:
 
     # -- typed getters -----------------------------------------------------------------
     def get(self, key: str, default: Any = None) -> Any:
-        v = self._values.get(key.lower())
+        v = self._values.get(canonical_key(key))
         if v is None:
             return default
         return v
 
     def str(self, key: str, default: Optional[str] = None) -> Optional[str]:
-        v = self._values.get(key.lower())
+        v = self._values.get(canonical_key(key))
         if v is None:
             return default
         return v.to_string() if isinstance(v, Args) else v
@@ -159,7 +196,7 @@ class Args:
 
     def sub(self, key: str) -> Optional["Args"]:
         """Return the nested Args stored under ``key`` (parsing it if it is a string)."""
-        lk = key.lower()
+        lk = canonical_key(key)
         v = self._values.get(lk)
         if v is None:
             return None
@@ -178,7 +215,7 @@ class Args:
             return self.raw
         parts = []
         for k in self._keys:
-            v = self._values[k.lower()]
+            v = self._values[canonical_key(k)]
             if isinstance(v, Args):
                 parts.append(f"{k}=({v.to_string()})")
             elif v == "":
@@ -194,7 +231,7 @@ class Args:
         tab = "\t"
         lines = []
         for i, k in enumerate(self._keys):
-            v = self._values[k.lower()]
+            v = self._values[canonical_key(k)]
             if isinstance(v, str) and "=" in v:
                 v = Args(v)
             sep = "," if i < len(self._keys) - 1 else ""
@@ -215,7 +252,7 @@ class Args:
     def to_dict(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
         for k in self._keys:
-            v = self._values[k.lower()]
+            v = self._values[canonical_key(k)]
             if isinstance(v, str) and "=" in v:
                 v = Args(v)
             out[k] = v.to_dict() if isinstance(v, Args) else v
@@ -244,6 +281,8 @@ def _from_python(v: Any) -> Value:
         return Args(v)
     if isinstance(v, bool):
         return "1" if v else "0"
+    if isinstance(v, np.ndarray):
+        v = v.tolist()
     if isinstance(v, (list, tuple)):
         return ",".join(str(x) for x in v)
     if v is None:
@@ -405,8 +444,19 @@ def parse_conf_string(text: str, source: Optional[str] = None) -> Config:
     return Config(sections, source)
 
 
+#: the files of a training folder that hold its experiment, those with the trained controller first
+TRAINED_FILES = ("_showbest_current.conf", "_policy.conf", "_arguments.conf")
+
+
 def load_config(path: str, extra: Optional[str] = None) -> Config:
-    """Load a ``.conf``, ``.yaml``/``.yml`` or ``.json`` configuration file."""
+    """Load a ``.conf``, ``.yaml``/``.yml`` or ``.json`` experiment file, or the folder of a finished training,
+    which gives the experiment with its trained controller. ``extra`` has more settings, in the ``.conf`` syntax."""
+    path = os.fspath(path)
+    if os.path.isdir(path):
+        found = [p for p in (os.path.join(path, name) for name in TRAINED_FILES) if os.path.exists(p)]
+        if not found:
+            raise FileNotFoundError(f"No experiment found in folder {path}")
+        path = found[0]
     ext = os.path.splitext(path)[1].lower()
     if ext in (".yaml", ".yml", ".json"):
         with open(path) as f:

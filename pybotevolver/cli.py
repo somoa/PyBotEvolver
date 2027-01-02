@@ -28,22 +28,17 @@ from .config import load_config
 
 
 def _resolve(path: str, extra=None):
-    if os.path.isdir(path):
-        for name in ("_showbest_current.conf", "_policy.conf", "_arguments.conf"):
-            p = os.path.join(path, name)
-            if os.path.exists(p):
-                path = p
-                break
-        else:
-            raise SystemExit(f"No configuration found in folder {path}")
-    return load_config(path, " ".join(extra) if extra else None)
+    try:
+        return load_config(path, " ".join(extra) if extra else None)
+    except FileNotFoundError as e:
+        if os.path.isdir(path):
+            raise SystemExit(str(e))
+        raise
 
 
 def cmd_evolve(a):
-    from .experiment import evolve
+    from .training import train
     cfg = _resolve(a.config, a.extra)
-    if a.output:
-        cfg["--output"] = a.output
     if a.workers:
         ex = cfg.get("--executor")
         if ex is None:
@@ -51,8 +46,8 @@ def cmd_evolve(a):
         else:
             ex.set("workers", a.workers)
     t = time.time()
-    pop = evolve(cfg, quiet=a.quiet)
-    print(f"Done in {time.time() - t:.1f}s. Best fitness {pop.best_fitness:.4f}")
+    result = train(cfg, output=a.output, method="evolution", quiet=a.quiet)
+    print(f"Done in {time.time() - t:.1f}s. Best fitness {result.best_fitness:.4f}")
 
 
 def _genome(cfg, generation, cell=None):
@@ -77,7 +72,7 @@ def cmd_view(a):
     from .evolution.evaluation import create_evaluation
     from .viewer import view
     cfg = _resolve(a.config, a.extra)
-    sim = make_simulator(cfg, seeds=[a.seed if a.seed is not None else cfg.random_seed], steps=a.steps)
+    sim = make_simulator(cfg, seed=a.seed, steps=a.steps)
     if sim.controller.evolvable:
         genome = _genome(cfg, a.generation, a.cell)
         if genome is None:
@@ -107,10 +102,10 @@ def _controller_to_test(cfg, a):
 
 
 def cmd_posteval(a):
-    from .experiment import post_evaluate
+    from .experiment import evaluate
     cfg = _resolve(a.config, a.extra)
     genome, workers = _controller_to_test(cfg, a)
-    f = post_evaluate(cfg, genome, samples=a.samples, seed=a.seed, workers=workers)
+    f = evaluate(cfg, genome, episodes=a.samples, seed=a.seed, workers=workers)
     print(f"Post-evaluation over {a.samples} samples: mean {f.mean():.4f}  std {f.std():.4f}  "
           f"min {f.min():.4f}  max {f.max():.4f}")
 
@@ -127,7 +122,7 @@ def cmd_failures(a):
             raise SystemExit('--robots needs numbers of robots, such as "0;1;3"')
         if counts[0] < 0:
             raise SystemExit("--robots cannot be negative")
-    results = failure_test(cfg, genome, counts, samples=a.samples, seed=a.seed, workers=workers)
+    results = failure_test(cfg, genome, counts, episodes=a.samples, seed=a.seed, workers=workers)
     whole = results["robots"][0].mean()
     print(f"Average fitness over the same {a.samples} trials, and how much of the undamaged swarm's is left:")
     print(f"{'robots that fail':>16}  {'they stop':>17}  {'they lose sensors':>17}")
@@ -219,7 +214,7 @@ def cmd_info(a):
     sim = make_simulator(cfg, steps=1)
     r = sim.robot
     print(f"Environment : {type(sim.environment).__name__} ({cfg['--environment'].int('steps', 100)} steps)")
-    print(f"Robots      : {type(r).__name__} x {sim.world.N}")
+    print(f"Robots      : {type(r).__name__} x {sim.world.num_robots}")
     for s in r.sensors:
         print(f"  sensor    : {type(s).__name__} id={s.id} values={s.n_values}")
     for ac in r.actuators:
@@ -267,16 +262,18 @@ def cmd_convert(a):
 
 
 def cmd_train_rl(a):
-    try:
-        from .rl.train import train_rl
-    except ImportError as e:
-        raise SystemExit(f"{e}. Install the reinforcement learning extras: pip install 'pybotevolver[rl]'")
+    from .training import train
     cfg = _resolve(a.config, a.extra)
+    given = {k: getattr(a, k) for k in ("timesteps", "trainer") if getattr(a, k) is not None}
+    if a.worlds is not None:
+        given["num_envs"] = a.worlds
     t = time.time()
-    res = train_rl(cfg, output=a.output, timesteps=a.timesteps, worlds=a.worlds, trainer=a.trainer, seed=a.seed,
-                   quiet=a.quiet)
-    print(f"Done in {time.time() - t:.1f}s.", f"Replay with: pybotevolver view {os.path.dirname(res['config'])}"
-          if res.get("config") else "")
+    try:
+        result = train(cfg, output=a.output, method="rl", seed=a.seed, quiet=a.quiet, **given)
+    except ImportError as e:
+        raise SystemExit(str(e))
+    print(f"Done in {time.time() - t:.1f}s.", f"Replay with: pybotevolver view {result.folder}" if result.folder else
+          "Nothing was saved: choose a folder with --output")
 
 
 def cmd_export(a):
@@ -323,7 +320,7 @@ def cmd_compare(a):
             except OSError as e:
                 raise SystemExit(f"Cannot read {path}: {e.strerror}")
         try:
-            res = compare(methods, a.output, runs=a.runs, experience=a.experience, samples=a.samples, points=a.points,
+            res = compare(methods, a.output, runs=a.runs, experience=a.experience, episodes=a.samples, points=a.points,
                           seed=a.seed, jobs=a.jobs, title=a.title, score_name=a.score_name)
         except (ValueError, RuntimeError, ImportError) as e:
             raise SystemExit(str(e))
@@ -444,7 +441,7 @@ def main(argv=None):
     common(r)
     r.add_argument("--output", help="output folder (overrides --output)")
     r.add_argument("--timesteps", type=int, help="robot-steps to train for (overrides --rl timesteps)")
-    r.add_argument("--worlds", type=int, help="worlds simulated in parallel (overrides --rl worlds)")
+    r.add_argument("--worlds", type=int, help="worlds simulated in parallel (overrides --rl num_envs)")
     r.add_argument("--trainer", choices=["auto", "sb3", "multigroup", "alternating"])
     r.add_argument("--seed", type=int)
     r.add_argument("--quiet", action="store_true")

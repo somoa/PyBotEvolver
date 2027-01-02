@@ -11,18 +11,21 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
+from .kernels import noise_source
+
 FAR_AWAY = 1e6  # position used for objects that do not exist in a world
 
 
 class World:
-    def __init__(self, n_worlds: int, seeds: Sequence[int], sample_index: Optional[Sequence[int]] = None,
+    def __init__(self, num_envs: int, seeds: Sequence[int], sample_index: Optional[Sequence[int]] = None,
                  rng: Optional[np.random.Generator] = None, dt: float = 0.1):
-        E = int(n_worlds)
-        self.E = E
+        E = int(num_envs)
+        self.num_envs = E
         self.seeds = np.asarray(seeds, dtype=np.int64).reshape(E)
         self.sample_index = (np.zeros(E, dtype=np.int64) if sample_index is None
                              else np.asarray(sample_index, dtype=np.int64).reshape(E))
         self.rng = rng if rng is not None else np.random.default_rng(int(self.seeds[0]) & 0xFFFFFFFF)
+        self.noise = noise_source(self.rng)       # for the kernels, and only for those of this simulator
         self.dt = dt
         self.time = 0
         self.steps = 100
@@ -38,7 +41,7 @@ class World:
         self.source_dir: Optional[str] = None  # folder of the experiment file (set by the Simulator)
 
         # robots (allocated by RobotSpec)
-        self.N = 0
+        self.num_robots = 0
         self.robot_pos = np.zeros((E, 0, 2))
         self.robot_ori = np.zeros((E, 0))
         self.robot_active = np.zeros((E, 0), dtype=bool)
@@ -54,7 +57,7 @@ class World:
         self.thrust = np.zeros((E, 0, 3))  # 3D robots: forward speed, yaw rate, climb rate
 
         # prey
-        self.P = 0
+        self.num_prey = 0
         self.prey_pos = np.zeros((E, 0, 2))
         self.prey_active = np.zeros((E, 0), dtype=bool)
         self.prey_carrier = np.zeros((E, 0), dtype=np.int64)
@@ -83,12 +86,18 @@ class World:
 
         # free-form per-world statistics written by environments (arrays of shape (E,))
         self.stats: Dict[str, np.ndarray] = {}
-        self._setup_rngs: Optional[List[np.random.Generator]] = None
+        # the different seeds, and which of them each world has
+        self._unique_seeds, self._seed_of = np.unique(self.seeds, return_inverse=True)
+        self._seed_rngs: Optional[List[np.random.Generator]] = None
+
+    def __getattr__(self, name: str):        # only called for names that do not exist
+        new = {"E": "num_envs", "N": "num_robots", "P": "num_prey"}.get(name)
+        raise AttributeError(f"world.{name} is now called world.{new}" if new else f"The world has no {name!r}")
 
     # ------------------------------------------------------------------ allocation helpers
     def allocate_robots(self, n: int, radius: float) -> None:
-        E = self.E
-        self.N = n
+        E = self.num_envs
+        self.num_robots = n
         self.robot_radius = radius
         self.robot_pos = np.zeros((E, n, 2))
         self.robot_ori = np.zeros((E, n))
@@ -104,8 +113,8 @@ class World:
         self.thrust = np.zeros((E, n, 3))
 
     def allocate_prey(self, n: int, radius: float, mass: float = 1.0) -> None:
-        E = self.E
-        self.P = n
+        E = self.num_envs
+        self.num_prey = n
         self.prey_radius = radius
         self.prey_mass = mass
         self.prey_pos = np.full((E, n, 2), FAR_AWAY)
@@ -114,18 +123,18 @@ class World:
         self.prey_z = np.zeros((E, n))
 
     def add_nests(self, positions: np.ndarray, radius, team: Optional[Sequence[int]] = None, z=0.0) -> None:
-        positions = np.broadcast_to(np.asarray(positions, dtype=float), (self.E,) + np.shape(positions)[-2:])
+        positions = np.broadcast_to(np.asarray(positions, dtype=float), (self.num_envs,) + np.shape(positions)[-2:])
         k = positions.shape[1]
-        radius = np.broadcast_to(np.asarray(radius, dtype=float), (self.E, k))
+        radius = np.broadcast_to(np.asarray(radius, dtype=float), (self.num_envs, k))
         self.nest_pos = np.concatenate([self.nest_pos, positions], axis=1)
         self.nest_radius = np.concatenate([self.nest_radius, radius], axis=1)
         team = np.zeros(k, dtype=np.int64) if team is None else np.asarray(team, dtype=np.int64)
         self.nest_team = np.concatenate([self.nest_team, team])
-        self.nest_z = np.concatenate([self.nest_z, np.broadcast_to(np.asarray(z, dtype=float), (self.E, k))], axis=1)
+        self.nest_z = np.concatenate([self.nest_z, np.broadcast_to(np.asarray(z, dtype=float), (self.num_envs, k))], axis=1)
 
     def add_obstacles(self, spheres: np.ndarray) -> None:
         """Add spherical obstacles given as (..., O, 4) arrays of [x, y, z, radius]."""
-        spheres = np.broadcast_to(np.asarray(spheres, dtype=float), (self.E,) + np.shape(spheres)[-2:])
+        spheres = np.broadcast_to(np.asarray(spheres, dtype=float), (self.num_envs,) + np.shape(spheres)[-2:])
         self.obstacles = np.concatenate([self.obstacles, spheres], axis=1)
         self.obstacle_active = np.concatenate([self.obstacle_active, np.ones(spheres.shape[:2], dtype=bool)], 1)
 
@@ -134,15 +143,15 @@ class World:
         return self.dims == 3
 
     def add_lights(self, positions: np.ndarray, radius) -> None:
-        positions = np.broadcast_to(np.asarray(positions, dtype=float), (self.E,) + np.shape(positions)[-2:])
+        positions = np.broadcast_to(np.asarray(positions, dtype=float), (self.num_envs,) + np.shape(positions)[-2:])
         k = positions.shape[1]
         self.light_pos = np.concatenate([self.light_pos, positions], axis=1)
-        self.light_radius = np.concatenate([self.light_radius, np.broadcast_to(np.asarray(radius, float), (self.E, k))], 1)
-        self.light_on = np.concatenate([self.light_on, np.ones((self.E, k), dtype=bool)], axis=1)
+        self.light_radius = np.concatenate([self.light_radius, np.broadcast_to(np.asarray(radius, float), (self.num_envs, k))], 1)
+        self.light_on = np.concatenate([self.light_on, np.ones((self.num_envs, k), dtype=bool)], axis=1)
 
     def add_walls(self, walls: np.ndarray) -> None:
         """Add walls given as (..., W, 4) arrays of [center x, center y, width, height]."""
-        walls = np.broadcast_to(np.asarray(walls, dtype=float), (self.E,) + np.shape(walls)[-2:])
+        walls = np.broadcast_to(np.asarray(walls, dtype=float), (self.num_envs,) + np.shape(walls)[-2:])
         self.walls = np.concatenate([self.walls, walls], axis=1)
         self.wall_active = np.concatenate([self.wall_active, np.ones(walls.shape[:2], dtype=bool)], axis=1)
 
@@ -153,17 +162,13 @@ class World:
 
     def setup_rngs(self) -> List[np.random.Generator]:
         """Per-world generators seeded from the world seed (identical seeds -> identical setup)."""
-        if self._setup_rngs is None:
-            cache: Dict[int, np.random.Generator] = {}
-            out = []
-            for s in self.seeds.tolist():
-                g = cache.get(s)
-                if g is None:
-                    g = np.random.default_rng(s & 0xFFFFFFFFFFFFFFFF)
-                    cache[s] = g
-                out.append(g)
-            self._setup_rngs = out
-        return self._setup_rngs
+        rngs = self._unique_rngs()
+        return [rngs[k] for k in self._seed_of.tolist()]
+
+    def _unique_rngs(self) -> List[np.random.Generator]:
+        if self._seed_rngs is None:
+            self._seed_rngs = [np.random.default_rng(s & 0xFFFFFFFFFFFFFFFF) for s in self._unique_seeds.tolist()]
+        return self._seed_rngs
 
     def per_world_uniform(self, size=()) -> np.ndarray:
         """Draw uniform numbers from each world's own setup generator -> (E, *size).
@@ -171,18 +176,11 @@ class World:
         Worlds sharing a seed get identical draws, which keeps evaluation conditions equal
         across individuals (common random numbers, as JBotEvolver did per generation).
         """
-        rngs = self.setup_rngs()
-        cache: Dict[int, np.ndarray] = {}
-        out = []
-        for s, g in zip(self.seeds.tolist(), rngs):
-            if s not in cache:
-                cache[s] = np.asarray(g.random(size))
-            out.append(cache[s])
-        return np.stack(out)
+        return np.stack([np.asarray(g.random(size)) for g in self._unique_rngs()])[self._seed_of]
 
     def sync_carried_prey(self) -> None:
         """Carried prey follow their carrier (Java ``Prey.getPosition`` returns the holder's)."""
-        if self.P:
+        if self.num_prey:
             from .kernels import sync_carried
             sync_carried(self.prey_pos, self.prey_carrier, self.robot_pos)
             if self.dims == 3:

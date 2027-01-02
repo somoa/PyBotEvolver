@@ -18,8 +18,8 @@ from .sensors import DoubleParameterSensor
 from .world import World
 
 #: the values used at ``level=1``
-DEFAULTS = dict(sensorgain=0.2, sensoroffset=0.03, sensornoise=0.03, sensorfailure=0.0,
-                motorgain=0.1, wheelbase=0.05, delay=1.0)
+DEFAULTS = dict(sensor_gain=0.2, sensor_offset=0.03, sensor_noise=0.03, sensor_failure=0.0,
+                motor_gain=0.1, wheelbase=0.05, delay=1.0)
 
 
 class Variation:
@@ -37,21 +37,21 @@ class Variation:
         v = {k: args.float(k, d * level) for k, d in DEFAULTS.items()}
         if min(v.values()) < 0:
             raise ValueError("--variation settings cannot be negative")
-        for k in ("sensorgain", "motorgain", "wheelbase"):
+        for k in ("sensor_gain", "motor_gain", "wheelbase"):
             if v[k] >= 1:
                 raise ValueError(f"--variation {k} must be below 1")
         self.world, self.robot = world, robot
-        self.gain, self.offset, self.noise = v["sensorgain"], v["sensoroffset"], v["sensornoise"]
-        self.failure = v["sensorfailure"]
+        self.gain, self.offset, self.noise = v["sensor_gain"], v["sensor_offset"], v["sensor_noise"]
+        self.failure = v["sensor_failure"]
         self.max_delay = int(round(v["delay"]))
         self.wheeled = isinstance(robot, DifferentialDriveRobot)
-        if not self.wheeled and ("motorgain" in args or "wheelbase" in args):
-            raise ValueError("--variation motorgain and wheelbase need a robot with wheels")
+        if not self.wheeled and ("motor_gain" in args or "wheelbase" in args):
+            raise ValueError("--variation motor_gain and wheelbase need a robot with wheels")
 
         self._rngs: Dict[int, np.random.Generator] = {
             s: np.random.default_rng([s & 0xFFFFFFFFFFFFFFFF, 0x5EED]) for s in world.seeds.tolist()}
-        n = world.N
-        self.motor = 1 + v["motorgain"] * self._draw((n, 2))
+        n = world.num_robots
+        self.motor = 1 + v["motor_gain"] * self._draw((n, 2))
         self.turn = 1 / (1 + v["wheelbase"] * self._draw((n,)))
         self.delay = np.floor((self._draw((n,)) + 1) / 2 * (self.max_delay + 1)).astype(int)
         self.sensors = [s for s in robot.sensors if not isinstance(s, DoubleParameterSensor)]
@@ -64,7 +64,7 @@ class Variation:
         return np.stack([per_seed[s] for s in self.world.seeds.tolist()])
 
     def _draw_flaws(self, sensor):
-        shape = (self.world.N, sensor.readings.shape[-1])
+        shape = (self.world.num_robots, sensor.readings.shape[-1])
         gain, offset = 1 + self.gain * self._draw(shape), self.offset * self._draw(shape)
         works = (self._draw(shape) + 1) / 2 >= self.failure
         return gain, offset, works

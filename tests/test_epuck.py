@@ -4,7 +4,7 @@ import pytest
 from pybotevolver import load_config, make_simulator, parse_conf_string
 
 BASE = """
---robots classname={robot},numberofrobots={n},
+--robots classname={robot},num_robots={n},
   sensors=(EPuckProximitySensor_1=(classname=EPuckProximitySensor,id=1),
            EPuckDistanceSensor_2=(classname=EPuckDistanceSensor,id=2)),
   actuators=(TwoWheelActuator_1=(classname=TwoWheelActuator,id=1,noise=0))
@@ -14,7 +14,7 @@ BASE = """
 
 
 def sim_for(n=1, env="", robot="EPuck2Robot"):
-    return make_simulator(parse_conf_string(BASE.format(n=n, env=env, robot=robot)), seeds=[0])
+    return make_simulator(parse_conf_string(BASE.format(n=n, env=env, robot=robot)), seed=0)
 
 
 def readings(sim, k=0):
@@ -81,11 +81,11 @@ def test_distance_sensor_sees_far_ahead_only():
 def test_needs_a_2d_world():
     with pytest.raises(ValueError, match="2D"):
         make_simulator(parse_conf_string("--robots classname=EPuck2Robot\n--controllers classname=DummyController\n"
-                                         "--environment classname=AerialForageEnvironment"), seeds=[0])
+                                         "--environment classname=AerialForageEnvironment"), seed=0)
 
 
 def test_example_runs(example):
-    sim = make_simulator(load_config(example("epuck2.conf")), seeds=[0, 1])
+    sim = make_simulator(load_config(example("epuck2.conf")), seed=[0, 1])
     sim.set_genomes(np.random.default_rng(0).normal(size=(2, sim.genome_length)))
     sim.run(50)
     assert np.isfinite(sim.world.robot_pos).all()

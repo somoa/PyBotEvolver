@@ -9,17 +9,20 @@ from __future__ import annotations
 import io
 import math
 import os
+import signal
+import threading
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 import numpy as np
 
-from ..config import Args, Config, load_config
+from ..config import Args, Config
 from ..controllers.controllers import Controller
 from ..controllers.nn_io import build_inputs, build_outputs
 from ..evolution.evaluation import _PerRobotEvaluationFunction
 from ..registry import _REGISTRIES, _ensure_loaded, register
 from ..sim.sensors import Sensor
+from ..training import TrainingResult, method_of, run
 from . import record as _record
 from .display import publish, shown
 
@@ -101,33 +104,30 @@ class Replay(Result):
         return f"{self.title}: {self.recording['robots']} robots, {self.recording['seconds']:g} s, score {self.score:.3f}"
 
 
-class Training(Result):
-    """What :func:`train` returns.
+class Training(TrainingResult, Result):
+    """What :func:`train` returns: a :class:`~pybotevolver.TrainingResult` that the page can draw.
 
-    ``experiment`` and ``genome`` are the trained controller (``genome`` is None after deep reinforcement learning,
-    whose policies are files named in the experiment), ``history`` has one dict for each generation or training round
-    with ``k``, ``x`` (steps taken by all robots), ``t`` (seconds), ``score``, ``low`` and ``high``, and ``folder``
-    is where the files are, if there are any."""
+    ``experiment`` and ``best_genome`` are the trained controller (``best_genome`` is None after deep reinforcement
+    learning, whose policies are files named in the experiment), ``history`` has one dict for each generation or
+    episode with ``iteration``, ``steps`` (taken by all robots), ``seconds``, ``score``, ``low`` and ``high``, and
+    ``folder`` is where the files are, if there are any."""
 
     kind = "training"
 
     def __init__(self, experiment: Config, name: str, method: str):
-        self.experiment, self.name, self.method = experiment, name, method
-        self.genome: Optional[np.ndarray] = None
-        self.history: List[Dict[str, float]] = []
-        self.folder: Optional[str] = None
-        self.state, self.seconds = "training", 0.0
+        super().__init__(experiment, method)
+        self.name = name
         self.total: Optional[int] = None           # generations asked for
         self._replay: Optional[Dict[str, Any]] = None
 
-    @property
-    def score(self) -> float:
-        """The last score of the learning curve. :func:`evaluate` gives a fairer one."""
-        return self.history[-1]["score"] if self.history else float("nan")
+    def rows(self) -> List[Dict[str, float]]:
+        """The history with the short names of the page."""
+        return [dict(k=r["iteration"], x=r["steps"], t=r["seconds"], **{v: round(r[v], 5) for v in ("score", "low", "high")})
+                for r in self.history]
 
     def data(self):
         return dict(name=self.name, method=self.method, state=self.state, seconds=round(self.seconds, 1), total=self.total,
-                    rows=self.history, replay=self._replay)
+                    rows=self.rows(), replay=self._replay)
 
     def plot(self, ax=None):
         return curves(self).plot(ax)
@@ -144,12 +144,12 @@ class Curves(Result):
         self.trainings = dict(trainings)
 
     def data(self):
-        return dict(series=[dict(name=k, method=t.method, rows=t.history) for k, t in self.trainings.items()])
+        return dict(series=[dict(name=k, method=t.method, rows=t.rows()) for k, t in self.trainings.items()])
 
     def plot(self, ax=None):
         ax = _axes(ax)
         for (name, t), c in zip(self.trainings.items(), COLOURS):
-            ax.plot([r["x"] for r in t.history], [r["score"] for r in t.history], color=c, lw=2, label=name)
+            ax.plot([r["steps"] for r in t.history], [r["score"] for r in t.history], color=c, lw=2, label=name)
         ax.set(xlabel="steps taken by all robots in training", ylabel="score")
         ax.legend(frameon=False)
         return ax
@@ -207,12 +207,12 @@ class _FunctionFitness(_PerRobotEvaluationFunction):
     def update(self, simulator):
         w = simulator.world
         points = np.asarray(self.function(w), dtype=float)
-        if points.shape == (w.E,):
-            points = np.repeat(points[:, None], w.N, axis=1)
-        if points.shape != (w.E, w.N):
-            raise ValueError(f"{type(self).__name__} must return one number per robot, an array of shape (world.E, world.N) = "
-                             f"({w.E}, {w.N}), or one per world, ({w.E},). It returned {points.shape}")
-        self.robot_fitness += np.where(w.robot_active, points, 0) / w.steps
+        if points.shape == (w.num_envs,):
+            points = np.repeat(points[:, None], w.num_robots, axis=1)
+        if points.shape != (w.num_envs, w.num_robots):
+            raise ValueError(f"{type(self).__name__} must return one number per robot, an array of shape (world.num_envs, world.num_robots) = "
+                             f"({w.num_envs}, {w.num_robots}), or one per world, ({w.num_envs},). It returned {points.shape}")
+        self.robot_total += np.where(w.robot_active, points, 0) / w.steps
 
 
 class _FunctionSensor(Sensor):
@@ -222,15 +222,15 @@ class _FunctionSensor(Sensor):
     def __init__(self, world, robot, sid, args):
         super().__init__(world, robot, sid, args)
         self.n_values = self.nn_values = self.values
-        self.readings = np.zeros((world.E, world.N, self.values))
+        self.readings = np.zeros((world.num_envs, world.num_robots, self.values))
 
     def update(self):
         w = self.world
         r = np.asarray(self.function(w), dtype=float)
-        if r.shape == (w.E, w.N):
+        if r.shape == (w.num_envs, w.num_robots):
             r = r[..., None]
         if r.shape != self.readings.shape:
-            raise ValueError(f"{type(self).__name__} must return an array of shape (world.E, world.N) = ({w.E}, {w.N})"
+            raise ValueError(f"{type(self).__name__} must return an array of shape (world.num_envs, world.num_robots) = ({w.num_envs}, {w.num_robots})"
                              + (f" with {self.values} values per robot" if self.values > 1 else "") + f". It returned {r.shape}")
         self.readings = r
 
@@ -239,7 +239,7 @@ def with_fitness(experiment: Config, fitness: Union[str, Callable], **settings) 
     """A copy of ``experiment`` that scores the robots with ``fitness``, for evolution and as the reward of deep RL.
 
     ``fitness`` is the name of an evaluation function, with its ``settings``, or a function of your own. Yours is
-    called after every step with the world and returns the points of every robot, an array (world.E, world.N):
+    called after every step with the world and returns the points of every robot, an array (world.num_envs, world.num_robots):
     ``E`` worlds are simulated side by side, with ``N`` robots each. The score of a trial is the average point."""
     name = fitness if isinstance(fitness, str) else _register("evaluation", fitness, _FunctionFitness)
     cfg = experiment.copy()
@@ -259,8 +259,8 @@ def with_sensor(experiment: Config, sensor: Union[str, Callable], values: int = 
     """A copy of ``experiment`` whose robots have one more sensor.
 
     ``sensor`` is the name of a sensor, with its ``settings``, or a function of your own. Yours is called before every
-    step with the world and returns what every robot reads, from 0 to 1: an array (world.E, world.N), or
-    (world.E, world.N, values) for a sensor with several ``values``."""
+    step with the world and returns what every robot reads, from 0 to 1: an array (world.num_envs, world.num_robots), or
+    (world.num_envs, world.num_robots, values) for a sensor with several ``values``."""
     if isinstance(sensor, str):
         name = sensor
     else:
@@ -365,7 +365,7 @@ def abilities(experiment: Config) -> List[str]:
     (for ``me.sense``) and of the actuators (``wheels``, ``motors``, ``fly``, ``pick``), ``a light``, ``a nest`` and
     ``some food`` in the world, ``deliveries`` if delivered food is counted, and ``evolution``."""
     from ..experiment import make_simulator
-    sim = make_simulator(experiment, seeds=[1])
+    sim = make_simulator(experiment, seed=1)
     world, robot = sim.world, sim.robot
     out = {FRIENDLY.get(type(s).__name__, type(s).__name__) for s in robot.sensors}
     out |= {ACTUATORS.get(type(a).__name__, type(a).__name__) for a in robot.actuators}
@@ -402,7 +402,7 @@ class ProgramController(Controller):
         self.reset()
 
     def reset(self):
-        self.memory = [[{} for _ in range(self.world.N)] for _ in range(self.world.E)]
+        self.memory = [[{} for _ in range(self.world.num_robots)] for _ in range(self.world.num_envs)]
 
     def find(self, name: str) -> int:
         k = self._found.get(name)
@@ -422,7 +422,7 @@ class ProgramController(Controller):
     def control_step(self):
         w = self.world
         self.values = [i.values() for i in self.inputs]
-        out = np.tile(self.still, (w.E, w.N, 1))
+        out = np.tile(self.still, (w.num_envs, w.num_robots, 1))
         for e, n in np.argwhere(w.robot_active & w.robot_working).tolist():
             self.program(Me(self, e, n, out[e, n], self.memory[e][n]))
         for o, (a, b) in zip(self.outputs, self.slots.values()):
@@ -461,10 +461,9 @@ def _title(cfg: Config) -> str:
 def _controller(what, genome):
     """(experiment, genome, title) of something to run. Networks that nobody has trained get random weights."""
     from ..experiment import make_simulator
-    if isinstance(what, Training):
-        if what.genome is None and what.method == "evolution":
-            raise ValueError("This training was stopped before its first generation ended")
-        return what.experiment, what.genome if genome is None else genome, what.name
+    if isinstance(what, TrainingResult):
+        what._trained()
+        return what.experiment, what.best_genome if genome is None else genome, getattr(what, "name", "Trained robots")
     if not isinstance(what, Config):
         raise TypeError(f"Expected an experiment or the result of train(), not {type(what).__name__}")
     cfg = what.copy()
@@ -512,17 +511,17 @@ def watch(what: Union[Config, Training], genome: Optional[np.ndarray] = None, se
     return Replay(recording, title)
 
 
-def evaluate(what: Union[Config, Training], genome: Optional[np.ndarray] = None, layouts: int = 50,
+def evaluate(what: Union[Config, Training], genome: Optional[np.ndarray] = None, episodes: int = 50,
              robots: Optional[int] = None, stopped: int = 0, blind: int = 0) -> Scores:
-    """Score a controller on ``layouts`` it has never seen. They are the same ones every time, and the first 50 are
+    """Score a controller in ``episodes``, each on a layout it has never seen. They are the same ones every time, and the first 50 are
     those of the Swarm Lab, so results can be compared. The other arguments are those of :func:`watch`."""
     from ..web.replay import LOCK, _simulator
     cfg, g, title = _controller(what, genome)
-    seeds = np.random.default_rng(TEST_SEED).integers(0, 2 ** 62, size=int(layouts))
+    seeds = np.random.default_rng(TEST_SEED).integers(0, 2 ** 62, size=int(episodes))
     with LOCK:
         sim, ev = _simulator(cfg, g, seeds, robots, int(stopped), int(blind))
         sim.run()
-        return Scores(np.asarray(ev.get_fitness(), dtype=float), title)
+        return Scores(np.asarray(ev.fitness(), dtype=float), title)
 
 
 def curves(*trainings: Union[Training, Mapping[str, Training], Sequence[Training]]) -> Curves:
@@ -544,23 +543,21 @@ def curves(*trainings: Union[Training, Mapping[str, Training], Sequence[Training
 
 # ------------------------------------------------------------------------------- training
 class _Live:
-    """Keeps the page up to date while something trains. It is the ``progress`` of the web worker too."""
+    """Keeps the page up to date while something trains: the ``callback`` of the training."""
 
     def __init__(self, result: Training, live: bool, picture: Optional[Callable[[], Dict]] = None):
         self.result, self.live, self.picture = result, live, picture
-        self.start, self.reason = time.time(), None
+        self.stop = False
         self.id = shown(result)
         self.sent = self.drawn = self.cost = 0.0
+        self.show()
 
-    def row(self, k, experience, score, low, high):
-        r, now = self.result, time.time()
-        r.seconds = now - self.start
-        r.history.append(dict(k=int(k), x=int(experience), t=round(r.seconds, 2),
-                              score=round(float(score), 5), low=round(float(low), 5), high=round(float(high), 5)))
-        if self.live and self.picture and now - self.drawn > max(3, 20 * self.cost):     # at most 5% of the time
+    def __call__(self, result) -> bool:
+        if self.live and self.picture and time.time() - self.drawn > max(3, 20 * self.cost):     # at most 5% of the time
             self._draw()
         if self.live and time.time() - self.sent > 0.25:
             self.show()
+        return not self.stop
 
     def _draw(self):
         t = time.time()
@@ -572,100 +569,67 @@ class _Live:
         self.sent = time.time()
         publish(self.result, self.id)
 
-    def should_stop(self) -> bool:
-        return False
-
-    def finish(self, state: str):
-        r = self.result
-        r.state, r.seconds = state, time.time() - self.start
-        if self.picture and self.live:
+    def finish(self, picture: Callable[[], Dict]):
+        """The last state of the page. The robots are drawn from the final controller."""
+        self.picture = picture
+        if self.live:
             self._draw()
         else:
-            r._replay = None
+            self.result._replay = None
         self.show()
 
 
 def _evolve(cfg: Config, result: Training, live: bool) -> None:
-    from ..evolution.evolution import create_evolution
     if not hasattr(os, "fork") and any(issubclass(c, (_FunctionFitness, _FunctionSensor)) or c.__module__ == "__main__"
                                        for reg in list(_REGISTRIES.values()) for c in reg.values()):
         cfg["--executor"] = "classname=SequentialTaskExecutor"     # other processes would not know the notebook's functions
-    evo = create_evolution(cfg, quiet=True)
-    pop = evo.population
-    result.total, result.folder = pop.generations, cfg.value("--output")
-    per_network = pop.samples * evo.env_steps * cfg["--robots"].int("numberofrobots", 1)
-    tested = [0]
-    progress = _Live(result, live, lambda: _record.record(cfg, result.genome, 1))
-    progress.show()
+    population = cfg.get("--population")
+    result.total = population.int("generations", 100) if population is not None else 100
 
-    def on_generation(p):
-        tested[0] += len(p.genomes)
-        result.genome = np.array(p.best_genome)
-        progress.row(p.generation, tested[0] * per_network, p.highest, p.average, p.highest)
+    def picture():
+        return _record.record(cfg, result.best_genome, 1)
 
+    progress = _Live(result, live, picture)
     try:
-        evo.run(on_generation)
+        run(result, progress)
     except KeyboardInterrupt:
-        if result.genome is None:
-            result.state = "stopped"
-            publish(result, progress.id)
+        result.state = "stopped"
+        if result.best_genome is None:
+            progress.show()
             raise
-        return progress.finish("stopped")
-    progress.finish("done")
+    progress.finish(picture)
 
 
-RL_DEFAULTS = dict(timesteps=300000, worlds=16, hidden="64;64", learningrate=0.003, gamma=0.99)
+RL_DEFAULTS = dict(timesteps=300000, num_envs=16, hidden="64;64", learning_rate=0.003, gamma=0.99)
 
 
 def _learn(cfg: Config, result: Training, live: bool) -> None:
-    from ..rl.train import train_rl as train_any
-    folder = cfg.value("--output")
-    if not folder:
+    if not cfg.value("--output"):
         k = 1
         while os.path.exists(os.path.join("runs", f"studio-{k}")):
             k += 1
-        folder = os.path.join("runs", f"studio-{k}")
-    result.folder = folder
-    os.makedirs(folder, exist_ok=True)
+        cfg["--output"] = os.path.join("runs", f"studio-{k}")
     rl = cfg["--rl"]
-    own = (rl.str("trainer", "") or "").lower() == "multigroup"
-
-    def trained():
-        result.experiment = load_config(os.path.join(folder, "_policy.conf"))
-        return _record.record(result.experiment, None, 1)
-
-    progress = _Live(result, live)          # no pictures on the way: they would change the random numbers of the training
-    progress.show()
-    if own:
-        from ..web.worker import train_rl
+    if (rl.str("trainer", "") or "").lower() == "multigroup":
         for k, v in RL_DEFAULTS.items():
             if k not in rl:
                 rl.set(k, v)
-        stopped = []
+        import torch
+        torch.set_num_threads(1)            # the networks are too small for more threads to help
+    progress = _Live(result, live)          # no pictures on the way: they would slow the training down
 
-        class Progress:                     # a stop between two rounds saves what was learned
-            row = staticmethod(progress.row)
-            should_stop = staticmethod(lambda: bool(stopped))
+    def stop(*_):                           # between two rounds, which saves what was learned
+        progress.stop = True
 
-        import signal
-        import threading
-        main = threading.current_thread() is threading.main_thread()
+    main = threading.current_thread() is threading.main_thread()
+    if main:
+        before = signal.signal(signal.SIGINT, stop)
+    try:
+        run(result, progress)
+    finally:
         if main:
-            before = signal.signal(signal.SIGINT, lambda *_: stopped.append(1))
-        try:
-            train_rl(cfg, folder, Progress)
-        finally:
-            if main:
-                signal.signal(signal.SIGINT, before)
-        state = "stopped" if stopped else "done"
-    else:
-        train_any(cfg, output=folder)       # Stable-Baselines3; prints its progress
-        state = "done"
-    if live:
-        progress.picture = trained
-    else:
-        trained()
-    progress.finish(state)
+            signal.signal(signal.SIGINT, before)
+    progress.finish(lambda: _record.record(result.experiment, None, 1))
 
 
 def train(experiment: Config, name: str = "", live: bool = True) -> Training:
@@ -682,7 +646,7 @@ def train(experiment: Config, name: str = "", live: bool = True) -> Training:
     if experiment.get("--evaluation") is None:
         raise ValueError("This experiment has no --evaluation section, so nothing says which robots are better")
     cfg = experiment.copy()
-    learning = cfg.get("--rl") is not None
+    learning = method_of(cfg) == "rl"
     result = Training(cfg, name or ("Deep RL" if learning else "Evolution"), "rl" if learning else "evolution")
     (_learn if learning else _evolve)(cfg, result, live)
     return result

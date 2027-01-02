@@ -20,7 +20,7 @@ def spin(me):
     me.wheels(0.3, -0.3)        # turn on the spot: the light goes round the robot
 
 
-spinning = make_simulator(by_hand(experiment, spin), seeds=[1])
+spinning = make_simulator(by_hand(experiment, spin), seed=1)
 eye = next(s for s in spinning.robot.sensors if type(s).__name__ == "LightTypeSensor")
 
 seen = []

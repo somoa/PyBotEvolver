@@ -6,21 +6,21 @@ from pybotevolver.sim import kernels
 from pybotevolver.sim.geometry import sqrt_quick
 
 BASE = """
---robots classname=DifferentialDriveRobot,x={x},y={y},numberofrobots={n},
-  sensors=(NestSensor_1=(classname=NestSensor,range=2,numbersensors=4,id=1),
-           PreySensor_2=(classname=PreySensor,range=1,numbersensors=4,id=2),
+--robots classname=DifferentialDriveRobot,x={x},y={y},num_robots={n},
+  sensors=(NestSensor_1=(classname=NestSensor,range=2,num_sensors=4,id=1),
+           PreySensor_2=(classname=PreySensor,range=1,num_sensors=4,id=2),
            PreyCarriedSensor_3=(classname=PreyCarriedSensor,id=3)),
   actuators=(TwoWheelActuator_1=(classname=TwoWheelActuator,id=1,noise=0),
              PreyPickerActuator_2=(classname=PreyPickerActuator,id=2))
 --controllers classname=DummyController
---environment classname=RoundForageEnvironment,numberofpreys={p},steps=100
+--environment classname=RoundForageEnvironment,num_prey={p},steps=100
 --random-seed 1
 """
 
 
 def sim_for(x=1.0, y=0.0, n=1, p=0, worlds=1):
     cfg = parse_conf_string(BASE.format(x=x, y=y, n=n, p=p))
-    return make_simulator(cfg, seeds=list(range(worlds)))
+    return make_simulator(cfg, seed=list(range(worlds)))
 
 
 def test_straight_line_and_turn():
@@ -106,9 +106,9 @@ def test_pick_carry_and_deliver():
 def test_same_seed_same_world():
     sim = sim_for(p=20, worlds=4)
     w = sim.world
-    sim2 = make_simulator(sim.config, seeds=[0, 1, 2, 3])
+    sim2 = make_simulator(sim.config, seed=[0, 1, 2, 3])
     np.testing.assert_array_equal(w.prey_pos, sim2.world.prey_pos)
-    sim3 = make_simulator(sim.config, seeds=[2, 2])
+    sim3 = make_simulator(sim.config, seed=[2, 2])
     np.testing.assert_array_equal(sim3.world.prey_pos[0], sim3.world.prey_pos[1])
     np.testing.assert_array_equal(sim3.world.prey_pos[0], w.prey_pos[2])
 

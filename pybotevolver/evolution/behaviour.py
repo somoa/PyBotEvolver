@@ -8,8 +8,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 import numpy as np
 
 from ..config import Args, Config
-from ..registry import register, lookup
-from ..sim.geometry import wrap_pi
+from ..registry import lookup, no_old_methods, register
+from ..sim.geometry import pairwise_distances, wrap_pi
 
 
 class Behaviour:
@@ -18,6 +18,10 @@ class Behaviour:
     #: one name per value, used in tables and as axis labels
     names: List[str] = []
 
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        no_old_methods(cls, get_behaviour="behaviour")
+
     def __init__(self, simulator, args: Args):
         self.simulator = simulator
         self.args = args
@@ -25,8 +29,12 @@ class Behaviour:
     def update(self, simulator) -> None:
         pass
 
-    def get_behaviour(self) -> np.ndarray:
-        """Description of every world, shape (worlds, len(names)), with values from 0 to 1."""
+    def reset(self, simulator) -> None:
+        """Start again, for a simulator that has been reset."""
+        self.__init__(simulator, self.args)
+
+    def behaviour(self) -> np.ndarray:
+        """Description of every world, shape (num_envs, len(names)), with values from 0 to 1."""
         raise NotImplementedError
 
 
@@ -69,9 +77,9 @@ class SwarmBehaviour(Behaviour):
         self.half = np.array([limit, limit] if limit else [w.width / 2, w.height / 2], dtype=float)
         self.reach = float(self.half.min())
         self.robots = np.maximum(w.robot_active.sum(-1), 1)
-        self.total = np.zeros((w.E, n))
+        self.total = np.zeros((w.num_envs, n))
         self.steps = 0
-        self.visited = np.zeros((w.E, 10, 10), dtype=bool)
+        self.visited = np.zeros((w.num_envs, 10, 10), dtype=bool)
         self._remember(w)
 
     def _limits(self, key: str, default: float, n: int) -> np.ndarray:
@@ -103,7 +111,7 @@ class SwarmBehaviour(Behaviour):
         e, n = np.nonzero(w.robot_active)
         self.visited[e, cell[e, n, 0], cell[e, n, 1]] = True
 
-    def get_behaviour(self):
+    def behaviour(self):
         w = self.simulator.world
         out = self.total / max(self.steps, 1)
         for k, name in enumerate(self.names):
@@ -148,8 +156,8 @@ def _spread(b, w):
 
 @feature("neighbour")
 def _neighbour(b, w):
-    d = np.linalg.norm(w.robot_pos[:, :, None] - w.robot_pos[:, None, :], axis=-1)
-    other = w.robot_active[:, None, :] & ~np.eye(w.N, dtype=bool)[None]
+    d = pairwise_distances(w.robot_pos, w.robot_pos)
+    other = w.robot_active[:, None, :] & ~np.eye(w.num_robots, dtype=bool)[None]
     near = np.where(other, d, np.inf).min(-1)
     return b.robot_mean(np.minimum(near / b.reach, 1))
 

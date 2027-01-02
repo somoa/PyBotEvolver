@@ -18,7 +18,7 @@ from .networks import NeuralNetwork, sigmoid
 
 @register("network", "NEATNetwork")
 class GraphNetwork(NeuralNetwork):
-    """Up to ``hiddennodes`` hidden neurons, with any connections among inputs, hidden neurons and outputs.
+    """Up to ``hidden_nodes`` hidden neurons, with any connections among inputs, hidden neurons and outputs.
 
     The genome is a table with one row for each hidden neuron and output, and one column for each
     possible source: the bias (always 1), the inputs, the hidden neurons and the outputs. **A weight
@@ -30,7 +30,7 @@ class GraphNetwork(NeuralNetwork):
 
     def __init__(self, n_inputs, n_outputs, args):
         super().__init__(n_inputs, n_outputs, args)
-        self.H = args.int("hiddennodes", 10)
+        self.H = args.int("hidden_nodes", 10)
         self.rows, self.columns = self.H + n_outputs, 1 + n_inputs + self.H + n_outputs
         self.genome_length = self.rows * self.columns
 

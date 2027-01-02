@@ -111,7 +111,7 @@ def _train(v):
 
 def _evaluate(v):
     return (f"from pybotevolver.studio import evaluate\n\n{v['name']} = evaluate({v['what']}"
-            f"{_options(v, ('layouts', 50), ('robots', 0), ('stopped', 0), ('blind', 0))})\n{v['name']}")
+            f"{_options(v, ('episodes', 50), ('robots', 0), ('stopped', 0), ('blind', 0))})\n{v['name']}")
 
 
 def _curves(v):
@@ -121,10 +121,10 @@ def _curves(v):
     return "from pybotevolver.studio import curves\n\ncurves({%s})" % ", ".join(f'"{x}": {x}' for x in names)
 
 
-SWEEPS = {"robots": ("Number of robots", '["--robots"].set("numberofrobots", value)', "robots"),
+SWEEPS = {"robots": ("Number of robots", '["--robots"].set("num_robots", value)', "robots"),
           "size": ("Population size", '["--population"].set("size", value)', "networks in the population"),
-          "samples": ("Trials per network", '["--population"].set("samples", value)', "trials per network"),
-          "mutation": ("Mutation rate", '["--population"].set("mutationrate", value)', "mutation rate"),
+          "samples": ("Trials per network", '["--population"].set("episodes", value)', "trials per network"),
+          "mutation": ("Mutation rate", '["--population"].set("mutation_rate", value)', "mutation rate"),
           "steps": ("Trial length, in steps", '["--environment"].set("steps", value)', "steps in a trial"),
           "seed": ("Random seed", '["--random-seed"] = str(value)', "random seed")}
 
@@ -248,7 +248,7 @@ def {f}(me):
         body += f'''
 
 # The same robots with one more sensor: how close the walls are in 8 directions, up to 1 metre away
-seeing = with_sensor({v["what"]}, "WallRaySensor", range=1, numbersensors=8, angle=45)
+seeing = with_sensor({v["what"]}, "WallRaySensor", range=1, num_sensors=8, angle=45)
 '''
     return f'''from pybotevolver.studio import {uses}, watch
 
@@ -291,7 +291,7 @@ from pybotevolver.studio import with_fitness
 
 def {v["name"]}(world):
     """The points of every robot in this step. Many worlds are simulated at once: a row for each, a column for each robot."""
-    points = np.zeros((world.E, world.N))
+    points = np.zeros((world.num_envs, world.num_robots))
 
 {chr(10).join(lines)}
     return points
@@ -307,9 +307,9 @@ SENSORS = {
               "distance = np.linalg.norm(world.robot_pos - world.light_pos[:, :1], axis=-1)\n    return np.clip(1 - distance / world.width, 0, 1)"),
     "neighbours": ("How crowded it is", "The share of the other robots that are within half a metre.",
                    "apart = world.robot_pos[:, :, None] - world.robot_pos[:, None, :]       # from every robot to every robot\n"
-                   "    near = np.linalg.norm(apart, axis=-1) < 0.5\n    return (near.sum(axis=-1) - 1) / max(world.N - 1, 1)     # without itself"),
+                   "    near = np.linalg.norm(apart, axis=-1) < 0.5\n    return (near.sum(axis=-1) - 1) / max(world.num_robots - 1, 1)     # without itself"),
     "clock": ("How late it is", "A clock: 0 at the start of the trial, 1 at the end.",
-              "return np.full((world.E, world.N), world.time / world.steps)"),
+              "return np.full((world.num_envs, world.num_robots), world.time / world.steps)"),
     "touch": ("Whether it touches something", "1 while the robot touches a wall or another robot.",
               "return world.collided.astype(float)"),
 }
@@ -343,14 +343,14 @@ def _chart(v):
     if v["kind"] == "paths":
         return f"from pybotevolver.studio import watch\n\nwatch({v['what']}).plot()          # where each robot went, ending in a dot"
     if v["kind"] == "scores":
-        return f"from pybotevolver.studio import evaluate\n\nevaluate({v['what']}, layouts=200).plot()"
+        return f"from pybotevolver.studio import evaluate\n\nevaluate({v['what']}, episodes=200).plot()"
     _, code, label = MEASURES[v["measure"]]
     return f'''import matplotlib.pyplot as plt
 import numpy as np
 from pybotevolver import make_simulator
 
 # 20 worlds side by side, each with its own layout
-sim = make_simulator({v["what"]}.experiment, seeds=range(1, 21), genome={v["what"]}.genome)
+sim = make_simulator({v["what"]}.experiment, seed=range(1, 21), genome={v["what"]}.best_genome)
 world = sim.world
 measured = []
 for step in range(sim.steps):
@@ -412,7 +412,7 @@ TOOLS: List[Dict[str, Any]] = [
                  dict(key="label", label="Label in charts", type="text", default="", help="Optional.")]),
     dict(id="evaluate", name="Test", group="Analyse", write=_evaluate, makes=dict(name="scores"),
          about="Score a controller on layouts it has never seen. They are the same for every controller.",
-         fields=[variable("what", "What to test", "any", "result", WHAT), number("layouts", "Layouts", 50, 10, 500, 10),
+         fields=[variable("what", "What to test", "any", "result", WHAT), number("episodes", "Layouts", 50, 10, 500, 10),
                  name("name", "Name of the scores", "scores")] + CHANGES),
     dict(id="curves", rare=True, name="Compare learning", group="Analyse", write=_curves, makes={},
          about="Two learning curves in one chart.",

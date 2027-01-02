@@ -66,7 +66,7 @@ def _actuators(kind: str, outputs) -> List[Dict]:
     for d in out:
         if d.get("speed", 0) > top * 1.001:
             warnings.warn(f"The controller was trained at up to {d['speed']:.3f} m/s, but a real {NAMES[kind]} reaches "
-                          f"{top:.3f} m/s. Train with maxspeed={top:.3f} in TwoWheelActuator for a closer match.",
+                          f"{top:.3f} m/s. Train with max_speed={top:.3f} in TwoWheelActuator for a closer match.",
                           stacklevel=3)
     return out
 
@@ -77,7 +77,7 @@ def _policy(controller, group: Optional[str]):
     if groups is None:
         if not hasattr(controller, "network"):
             raise ExportError(f"{type(controller).__name__} has no trained network to export")
-        n = controller.world.N
+        n = controller.world.num_robots
         return controller.network, lambda x: controller.network.propagate(np.repeat(x[None, None], n, 1))[0, 0], None
     names = [g.name for g in groups]
     if group is None and len(groups) > 1:

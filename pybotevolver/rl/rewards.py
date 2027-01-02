@@ -49,7 +49,7 @@ class FitnessReward(RewardFunction):
     * ``mode=final``: nothing until the last step, then the whole fitness.
     * ``sharing=team``: every robot of the group gets the gain of its world's fitness.
       ``sharing=robot``: each robot gets the gain of its own fitness, for evaluation
-      functions that score robots one by one (``get_robot_fitness``). ``auto`` (default)
+      functions that score robots one by one (``robot_fitness``). ``auto`` (default)
       uses ``robot`` when the evaluation function supports it.
     * ``scale``: multiplies the reward.
     """
@@ -63,7 +63,7 @@ class FitnessReward(RewardFunction):
         self.evaluation = create_evaluation(simulator, ev_args)
         self.mode = (self.args.str("mode", "delta") or "delta").lower()
         sharing = (self.args.str("sharing", "auto") or "auto").lower()
-        has_robot = self.evaluation.get_robot_fitness() is not None
+        has_robot = self.evaluation.robot_fitness() is not None
         if sharing == "robot" and not has_robot:
             raise ValueError(f"{type(self.evaluation).__name__} does not score robots one by one; "
                              f"use sharing=team")
@@ -72,8 +72,8 @@ class FitnessReward(RewardFunction):
 
     def _current(self) -> np.ndarray:
         if self.per_robot:
-            return np.array(self.evaluation.get_robot_fitness()[:, self.group.index], dtype=float)
-        f = np.asarray(self.evaluation.get_fitness(), dtype=float)
+            return np.array(self.evaluation.robot_fitness()[:, self.group.index], dtype=float)
+        f = np.asarray(self.evaluation.fitness(), dtype=float)
         return np.repeat(f[:, None], self.group.size, axis=1)
 
     def update(self, simulator):
@@ -89,7 +89,7 @@ class FitnessReward(RewardFunction):
         return r * self.scale
 
     def episode_fitness(self):
-        return np.asarray(self.evaluation.get_fitness(), dtype=float)
+        return np.asarray(self.evaluation.fitness(), dtype=float)
 
 
 def create_reward(simulator, group, args: Optional[Args]) -> RewardFunction:

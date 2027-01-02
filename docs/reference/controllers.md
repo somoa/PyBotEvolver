@@ -8,14 +8,14 @@ it is almost always a neural network whose weights are the genome.
 ```text
 --controllers
     classname=NeuralNetworkController,
-    network=(classname=CTRNNMultilayer, hiddennodes=5, inputs=auto, outputs=auto)
+    network=(classname=CTRNNMultilayer, hidden_nodes=5, inputs=auto, outputs=auto)
 ```
 
 | Key | Meaning |
 |---|---|
 | `network` | The network type and its inputs and outputs (below). Default: a CTRNN with 5 hidden neurons, wired to every sensor and actuator. |
 | `weights` | A fixed genome, e.g. `weights=(0.3,-1.2,...)`. Runs that controller without evolving it. |
-| `javamath` | Use JBotEvolver's approximate exponential in the network |
+| `java_math` | Use JBotEvolver's approximate exponential in the network |
 
 Each step the controller reads every input, runs the network once and sends the outputs
 to the actuators. Every robot has its own network state, but all robots of a world share
@@ -24,7 +24,7 @@ the same weights.
 ### Genome
 
 The genome is the network's weights followed by any evolvable sensor parameters
-(`evolvablerange`, `evolvableangle`). Genes are created around 0 (normal distribution,
+(`evolvable_range`, `evolvable_angle`). Genes are created around 0 (normal distribution,
 standard deviation 2) and kept between −10 and 10.
 
 ## Networks
@@ -38,9 +38,9 @@ standard deviation 2) and kept between −10 and 10.
 
 | Key | Default | Applies to | Meaning |
 |---|---|---|---|
-| `hiddennodes` | 5 (10 for GraphNetwork) | CTRNN, MLP, GraphNetwork | Hidden neurons. In a GraphNetwork, the most it can have. |
-| `resetoutputs` | 0 | CTRNN | JBotEvolver's CTRNN adds the previous output activation to the new one, a known quirk that PyBotEvolver keeps for compatibility. `resetoutputs=1` turns it off. |
-| `javamath` | 0 | all | Approximate exponential, as in JBotEvolver |
+| `hidden_nodes` | 5 (10 for GraphNetwork) | CTRNN, MLP, GraphNetwork | Hidden neurons. In a GraphNetwork, the most it can have. |
+| `reset_outputs` | 0 | CTRNN | JBotEvolver's CTRNN adds the previous output activation to the new one, a known quirk that PyBotEvolver keeps for compatibility. `reset_outputs=1` turns it off. |
+| `java_math` | 0 | all | Approximate exponential, as in JBotEvolver |
 
 All outputs pass through a sigmoid and lie between 0 and 1.
 
@@ -72,7 +72,7 @@ network=(
 | `TwoWheelNNOutput` | 2 | TwoWheelActuator |
 | `PreyPickerNNOutput` | 1 | PreyPickerActuator |
 | `RobotColorNNOutput` | 1 | RobotColorActuator |
-| `MultiNeuronRobotColorNNOutput` | `numberofcolors` | RobotColorActuator |
+| `MultiNeuronRobotColorNNOutput` | `num_colors` | RobotColorActuator |
 | `RobotRGBColorNNOutput` | 1 per channel | RobotRGBColorActuator |
 | `MultirotorNNOutput` | 3 | MultirotorActuator |
 | `KilobotMotorNNOutput` | 2 | KilobotMotorActuator |

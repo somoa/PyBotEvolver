@@ -77,6 +77,16 @@ def sqrt_quick(v: np.ndarray) -> np.ndarray:
     return ((i + _SQRT_MAGIC) >> np.uint64(1)).view(np.float64)
 
 
+def pairwise_distances(a: np.ndarray, b: np.ndarray, java_math: bool = False) -> np.ndarray:
+    """Distance from each of the points a (E, N, 2) to each of b (E, M, 2) of its world -> (E, N, M)."""
+    dx = a[:, :, None, 0] - b[:, None, :, 0]
+    dy = a[:, :, None, 1] - b[:, None, :, 1]
+    dx *= dx
+    dy *= dy
+    dx += dy
+    return sqrt_quick(dx) if java_math else np.sqrt(dx, out=dx)
+
+
 def norm(v: np.ndarray, java_math: bool = False) -> np.ndarray:
     """Length of vectors (..., 2), optionally with JBotSim's approximate sqrt."""
     sq = v[..., 0] * v[..., 0] + v[..., 1] * v[..., 1]

@@ -6,7 +6,7 @@ sensor contributes.
 
 ```text
 sensors=(
-    NestSensor_1=(classname=NestSensor, range=2, numbersensors=4, id=1),
+    NestSensor_1=(classname=NestSensor, range=2, num_sensors=4, id=1),
     PreyCarriedSensor_2=(classname=PreyCarriedSensor, id=2)
 )
 ```
@@ -28,17 +28,17 @@ So a value near 1 means "something very close in that direction" and 0 means "no
 
 | Key | Default | Meaning |
 |---|---|---|
-| `numbersensors` | 1 | Number of cones, spread evenly around the robot starting at the front and going counter-clockwise (4 cones → front, left, back, right) |
+| `num_sensors` | 1 | Number of cones, spread evenly around the robot starting at the front and going counter-clockwise (4 cones → front, left, back, right) |
 | `range` | 1.0 | How far a cone sees, in metres |
 | `angle` | 90 | Opening of each cone, in degrees |
 | `elevations` | (0) | 3D only: one cone per azimuth and per elevation in degrees, e.g. `(-50,0,50)`. `WallRaySensor` and `RobotRGBColorSensor` ignore it, because they only look at the world from above. See [3D worlds](../3d.md#sensors-in-3d). |
-| `evolvablerange` | off | Let evolution tune the range (one extra gene, scaled to between 0 and `range`) |
-| `evolvableangle` | off | Let evolution tune the opening (one extra gene) |
+| `evolvable_range` | off | Let evolution tune the range (one extra gene, scaled to between 0 and `range`) |
+| `evolvable_angle` | off | Let evolution tune the opening (one extra gene) |
 | `evolvable` | off | Both of the above |
-| `eyes` | off | Two cones at ±`eyesangle` (default 15°) instead of `numbersensors` |
+| `eyes` | off | Two cones at ±`eyes_angle` (default 15°) instead of `num_sensors` |
 | `eyesfront&back` | off | Two cones, front and back |
-| `epucksensorsposition` | off | Four cones at 17°, 90°, 270° and 343° |
-| `forcesensorposition` | | A single cone at this angle (degrees) |
+| `epuck_sensors_position` | off | Four cones at 17°, 90°, 270° and 343° |
+| `force_sensor_position` | | A single cone at this angle (degrees) |
 
 ### LightTypeSensor
 
@@ -76,7 +76,7 @@ robot.
 |---|---|---|
 | `mode` | r | Which channels to report: any combination of r, g and b |
 
-Values: `numbersensors × (1 + number of channels)`.
+Values: `num_sensors × (1 + number of channels)`.
 
 ### WallRaySensor
 
@@ -85,8 +85,8 @@ the average over its rays of `(range − d) / range`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `numberofrays` | 7 | Rays per cone (made odd) |
-| `cutoffangle` | 90 | Rays hitting a wall at a shallower angle than this are ignored |
+| `num_rays` | 7 | Rays per cone (made odd) |
+| `cutoff_angle` | 90 | Rays hitting a wall at a shallower angle than this are ignored |
 
 Ray casting is the slowest sensor, so use few rays and cones when you can.
 
@@ -107,9 +107,9 @@ convert them.
 |---|---|---|
 | `range` | 0.14 | How far each sensor sees, in metres |
 | `angle` | 30 | Opening of each sensor, in degrees |
-| `numberofrays` | 5 | Rays per sensor (made odd, at least 3) |
+| `num_rays` | 5 | Rays per sensor (made odd, at least 3) |
 
-`evolvablerange`, `evolvableangle` and `evolvable` work as for the cone sensors.
+`evolvable_range`, `evolvable_angle` and `evolvable` work as for the cone sensors.
 
 ### ThymioGroundSensor
 
@@ -156,12 +156,12 @@ the left edge of the body, so the reading changes a little as the robot turns.
 
 What the robot learns from the messages it hears (alias `KilobotNeighbourSensor`). Values: the
 closeness `(range − distance) / range` of the closest robot heard, the number of robots heard
-divided by `crowd` (at most 1), and then `messagevalues` numbers from the closest robot's message.
+divided by `crowd` (at most 1), and then `message_values` numbers from the closest robot's message.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `range` | 0.1 | Communication range between the centres of two robots, in metres |
-| `messagevalues` | 0 | Numbers to read from the message. Needs a [`KilobotMessageActuator`](actuators.md#kilobotmessageactuator) that sends at least as many. |
+| `message_values` | 0 | Numbers to read from the message. Needs a [`KilobotMessageActuator`](actuators.md#kilobotmessageactuator) that sends at least as many. |
 | `crowd` | 10 | Number of robots heard that reads as 1 |
 | `noise` | 0.002 | Standard deviation of the measured distance, in metres |
 | `loss` | 0 | Chance that a message is lost, from 0 to 1 |
@@ -184,7 +184,7 @@ other robots and prey that nobody carries, and tilt with the robot. Each gives
 
 ### CrazyflieVelocitySensor
 
-The robot's own speed forward, to its left and upward, divided by `maxspeed` (1 m/s) and kept between
+The robot's own speed forward, to its left and upward, divided by `max_speed` (1 m/s) and kept between
 −1 and 1.
 
 ## Other sensors
@@ -196,7 +196,7 @@ The robot's own speed forward, to its left and upward, divided by `maxspeed` (1 
 | `CompassSensor` | 1 | Heading, from 0 (facing +x) to 1 (a full turn) |
 | `PositionSensor` | 2 | x and y. Through the default network input they are scaled to 0 to 1 with the environment's `width` and `height`. |
 | `RobotHeadingSensor` | 2 | The forward and the leftward part of the average heading of the robots within `range` (default 1), seen from the robot, from −1 to 1. (1, 0): they face the same way as the robot. (0, 0): nobody around, or they face all ways. `noise` (default 0) is the standard deviation of the error in each heading, in degrees. |
-| `NearRobotSensor` | 1 | 1 while another robot is within `range` (default 1). With `turnoff=1` (default) it switches off for good the first time the robot loses contact. |
+| `NearRobotSensor` | 1 | 1 while another robot is within `range` (default 1). With `turn_off=1` (default) it switches off for good the first time the robot loses contact. |
 | `DoubleParameterSensor` | 1 | A constant `value`, useful to tell the network which variant of a task it faces |
 
 ## 3D-only sensors

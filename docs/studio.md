@@ -102,19 +102,19 @@ experiment = load_config("examples/phototaxis_rl.conf")   # or parse_conf_string
 |---|---|
 | `watch(what, seed=1, robots=None, stopped=0, blind=0)` | Simulates one trial and shows it |
 | `train(experiment, name="", live=True)` | Trains it. Deep RL if the experiment has an `--rl` section, otherwise evolution |
-| `evaluate(what, layouts=50, robots=None, stopped=0, blind=0)` | Scores it on new layouts, the same ones every time |
+| `evaluate(what, episodes=50, robots=None, stopped=0, blind=0)` | Scores it on new layouts, the same ones every time |
 | `curves(a, b)` | Draws up to three learning curves in one chart |
 | `with_fitness(experiment, function)` | A copy with your own score, which is also the reward in deep RL |
 | `with_sensor(experiment, function, values=1)` | A copy whose robots have one more sensor |
 | `by_hand(experiment, program)` | A copy whose robots follow your program |
 
 `what` is an experiment or the result of `train`. The result has the `score`, the `history` of the
-training, the `genome` (for evolution) and the `experiment`.
+training, the `best_genome` (for evolution) and the `experiment`.
 
 ### Your own score or sensor
 
 The function gets the simulated world after every step. Many trials run side by side, so
-arrays have a row for each of the `world.E` trials and a column for each of the `world.N` robots.
+arrays have a row for each of the `world.num_envs` trials and a column for each of the `world.num_robots` robots.
 Return an array of that shape.
 
 ```python

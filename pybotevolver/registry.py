@@ -21,6 +21,13 @@ def register(kind: str, *names: str) -> Callable[[type], type]:
     return deco
 
 
+def no_old_methods(cls: type, **renamed: str) -> None:
+    """Refuse a class written for version 0.1 whose methods have other names now: they would never be called."""
+    for old, new in renamed.items():
+        if old in vars(cls):
+            raise TypeError(f"{cls.__name__}.{old} is now called {new}. Rename the method")
+
+
 def simple_name(name: str) -> str:
     return name.strip().split(".")[-1]
 

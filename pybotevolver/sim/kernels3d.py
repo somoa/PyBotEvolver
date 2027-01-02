@@ -10,7 +10,7 @@ import math
 
 import numpy as np
 
-from .kernels import _maybe_jit
+from .kernels import EDGE, _maybe_jit, normal_pair, permutation, random
 
 TWO_PI = 2.0 * math.pi
 
@@ -20,7 +20,8 @@ def _cone3d_max_py(rpos, rz, rori, active, az, el, rng_, cutoff, half_open, tpos
     """Every sensor cone (azimuth az[s] from the heading, elevation el[s]) reports
     (range - d) / range of its closest target, d being the distance to the target's
     surface. A target is inside a cone when the angle between the cone axis and the
-    target centre is below half the opening (widened by the target's angular radius)."""
+    target centre is below half the opening (widened by the target's angular radius). As in 2D,
+    cosines settle it except within ``EDGE`` of the edge of a cone."""
     E, N = rori.shape
     T = tpos.shape[1]
     S = az.shape[0]
@@ -29,6 +30,7 @@ def _cone3d_max_py(rpos, rz, rori, active, az, el, rng_, cutoff, half_open, tpos
         r = rng_[e]
         co = cutoff[e]
         ho = half_open[e]
+        cos_ho, sin_ho = math.cos(ho), math.sin(ho)
         for n in range(N):
             for s in range(S):
                 out[e, n, s] = 0.0
@@ -38,11 +40,7 @@ def _cone3d_max_py(rpos, rz, rori, active, az, el, rng_, cutoff, half_open, tpos
             py = rpos[e, n, 1]
             pz = rz[e, n]
             o = rori[e, n]
-            for s in range(S):
-                ce = math.cos(el[s])
-                dirs[s, 0] = ce * math.cos(o + az[s])
-                dirs[s, 1] = ce * math.sin(o + az[s])
-                dirs[s, 2] = math.sin(el[s])
+            aimed = False
             for t in range(T):
                 if not tvalid[e, n, t]:
                     continue
@@ -56,25 +54,37 @@ def _cone3d_max_py(rpos, rz, rori, active, az, el, rng_, cutoff, half_open, tpos
                     surf = 0.0
                 if surf >= co:
                     continue
+                if not aimed:
+                    for s in range(S):
+                        ce = math.cos(el[s])
+                        dirs[s, 0] = ce * math.cos(o + az[s])
+                        dirs[s, 1] = ce * math.sin(o + az[s])
+                        dirs[s, 2] = math.sin(el[s])
+                    aimed = True
                 val = (r - surf) / r
-                if dist <= 1e-12 or rad >= dist:
-                    widen = math.pi
-                elif rad > 0.0:
-                    widen = math.asin(rad / dist)
-                else:
-                    widen = 0.0
+                everywhere = dist <= 1e-12 or rad >= dist
+                sin_w = rad / dist if rad > 0.0 and not everywhere else 0.0      # of the angular radius
+                cos_w = math.sqrt(1.0 - sin_w * sin_w)
+                quick = ho > 0.0 and sin_ho * cos_w + cos_ho * sin_w > EDGE and ho < math.pi  # below half a turn
+                edge = cos_ho * cos_w - sin_ho * sin_w
                 for s in range(S):
                     if val <= out[e, n, s]:
                         continue
-                    if widen >= math.pi:
+                    if everywhere:
                         out[e, n, s] = val
                         continue
                     c = (dirs[s, 0] * dx + dirs[s, 1] * dy + dirs[s, 2] * dz) / dist
+                    if quick:
+                        if c < edge - EDGE:
+                            continue
+                        if c > edge + EDGE:
+                            out[e, n, s] = val
+                            continue
                     if c > 1.0:
                         c = 1.0
                     elif c < -1.0:
                         c = -1.0
-                    if math.acos(c) < ho + widen:
+                    if math.acos(c) < ho + math.asin(sin_w):
                         out[e, n, s] = val
 
 
@@ -122,7 +132,7 @@ def _move_multirotor_py(pos, z, ori, thrust, stop, active, dt):
 move_multirotor = _maybe_jit(_move_multirotor_py)
 
 
-def _multirotor_apply_py(command, thrust, noise, active):
+def _multirotor_apply_py(command, thrust, spread, active, noise):
     E, N = active.shape
     for e in range(E):
         for n in range(N):
@@ -130,8 +140,8 @@ def _multirotor_apply_py(command, thrust, noise, active):
                 continue
             for k in range(3):
                 c = command[e, n, k]
-                if noise > 0.0:
-                    c = c * (1.0 + np.random.normal() * noise)
+                if spread > 0.0:
+                    c = c * (1.0 + normal_pair(noise)[0] * spread)
                 thrust[e, n, k] = c
 
 
@@ -140,7 +150,7 @@ multirotor_apply = _maybe_jit(_multirotor_apply_py)
 
 # ------------------------------------------------------------------------------ collisions
 def _collide3d_py(pos, z, active, radius, obstacles, obstacle_active, ceiling, boundary, collided,
-                  skip_robot_pairs):
+                  skip_robot_pairs, noise):
     """Pushes robots out of each other (spheres), out of spherical obstacles and back
     inside the floor, ceiling and cylindrical boundary. Marks the robots that touched
     anything in ``collided``."""
@@ -171,7 +181,7 @@ def _collide3d_py(pos, z, active, radius, obstacles, obstacle_active, ceiling, b
                     if d >= two_r:
                         continue
                     if d < 1e-12:
-                        a = np.random.random() * TWO_PI
+                        a = random(noise) * TWO_PI
                         dx, dy, dz, d = math.cos(a), math.sin(a), 0.0, 1.0
                         push = two_r / 2.0
                     else:
@@ -236,20 +246,20 @@ collide3d = _maybe_jit(_collide3d_py)
 
 # ------------------------------------------------------------------------------ prey
 def _prey_picker3d_py(status, carrying, prey_carrier, prey_pos, prey_z, prey_active, robot_pos, robot_z,
-                      robot_active, thrust, robot_radius, max_pick, stop_robot, fail_p, num_drops):
+                      robot_active, thrust, robot_radius, max_pick, stop_robot, fail_p, num_drops, noise):
     """PreyPickerActuator in 3D: picks the closest free prey within ``max_pick`` of the
     robot's body (robots visited in random order); a dropped prey stays where it is."""
     E, N = status.shape
     P = prey_carrier.shape[1]
     for e in range(E):
-        order = np.random.permutation(N)
+        order = permutation(noise, N)
         for k in range(N):
             n = order[k]
             if not robot_active[e, n]:
                 continue
             st = status[e, n]
             if st == 1:
-                if carrying[e, n] < 0 and np.random.random() > fail_p:
+                if carrying[e, n] < 0 and random(noise) > fail_p:
                     best = -1
                     best_len = max_pick
                     for p in range(P):
@@ -297,7 +307,7 @@ sync_carried_z = _maybe_jit(_sync_carried_z_py)
 
 
 def _forage3d_update_py(prey_pos, prey_z, prey_active, prey_carrier, cx, cy, cz, nest_radius, inner, outer,
-                        zmin, zmax, obstacles, obstacle_active, margin, counter):
+                        zmin, zmax, obstacles, obstacle_active, margin, counter, noise):
     """Free prey inside the nest sphere are counted and respawned in the cylindrical
     shell [inner, outer] x [zmin, zmax], away from obstacles."""
     E, P = prey_active.shape
@@ -310,20 +320,20 @@ def _forage3d_update_py(prey_pos, prey_z, prey_active, prey_carrier, cx, cy, cz,
             dz = prey_z[e, p] - cz
             if math.sqrt(dx * dx + dy * dy + dz * dz) < nest_radius:
                 counter[e] += 1.0
-                x, y, zz = respawn_point(inner, outer, zmin, zmax, obstacles[e], obstacle_active[e], margin)
+                x, y, zz = respawn_point(inner, outer, zmin, zmax, obstacles[e], obstacle_active[e], margin, noise)
                 prey_pos[e, p, 0] = x
                 prey_pos[e, p, 1] = y
                 prey_z[e, p] = zz
 
 
-def _respawn_point_py(inner, outer, zmin, zmax, obstacles, obstacle_active, margin):
+def _respawn_point_py(inner, outer, zmin, zmax, obstacles, obstacle_active, margin, noise):
     x = y = zz = 0.0
     for _ in range(50):
-        r = math.sqrt(np.random.random() * (outer * outer - inner * inner) + inner * inner)
-        a = np.random.random() * TWO_PI
+        r = math.sqrt(random(noise) * (outer * outer - inner * inner) + inner * inner)
+        a = random(noise) * TWO_PI
         x = r * math.cos(a)
         y = r * math.sin(a)
-        zz = zmin + np.random.random() * (zmax - zmin)
+        zz = zmin + random(noise) * (zmax - zmin)
         ok = True
         for k in range(obstacles.shape[0]):
             if obstacle_active[k]:

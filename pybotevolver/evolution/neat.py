@@ -150,15 +150,15 @@ class NEATPopulation(Population):
 
     def __init__(self, args, genome_length):
         super().__init__(args, genome_length)
-        self.sigma = args.float("mutationsigma", 1.0)
-        self.add_neuron = args.float("addneuron", 0.1)
-        self.add_link = args.float("addconnection", 0.2)
-        self.enable = args.float("enableconnection", 0.02)
-        self.crossover = args.float("crossoverrate", 0.75)
+        self.sigma = args.float("mutation_sigma", 1.0)
+        self.add_neuron = args.float("add_neuron", 0.1)
+        self.add_link = args.float("add_connection", 0.2)
+        self.enable = args.float("enable_connection", 0.02)
+        self.crossover = args.float("crossover_rate", 0.75)
         self.survival = args.float("survival", 0.2)
         self.target = args.int("species", 8)
         self.stagnation = args.int("stagnation", 15)
-        self.weight_difference = args.float("weightdifference", 0.4)
+        self.weight_difference = args.float("weight_difference", 0.4)
         self.recurrent = not args.flag_is_false("recurrent")
         if self.size < 2 or self.target < 1:
             raise ValueError("NEAT needs at least 2 genomes and 1 species")
@@ -234,8 +234,9 @@ class NEATPopulation(Population):
     def _mutate(self, g: NeatGenome, rng) -> None:
         genes = list(g.links.values())
         change = (rng.random(len(genes)) < self.mutation_rate) * rng.standard_normal(len(genes)) * self.sigma
-        for gene, d in zip(genes, change):
-            gene[0] = float(np.clip(gene[0] + d, GENE_MIN, GENE_MAX))
+        weights = np.clip(np.array([gene[0] for gene in genes]) + change, GENE_MIN, GENE_MAX)
+        for gene, w in zip(genes, weights.tolist()):
+            gene[0] = w
         p = g.plain
         g.plain = np.clip(p + (rng.random(len(p)) < self.mutation_rate) * rng.standard_normal(len(p)) * self.sigma, GENE_MIN, GENE_MAX)
         if rng.random() < self.enable:

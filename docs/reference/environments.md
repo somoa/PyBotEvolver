@@ -8,10 +8,10 @@ functions use.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `steps` | 100 | Steps per sample (× `timedelta`, 0.1 s by default) |
+| `steps` | 100 | Steps per sample (× `time_delta`, 0.1 s by default) |
 | `width`, `height` | 4, 4 | Size of the arena, used by `arena` and `PositionNNInput` |
 | `arena` | off | Surround the arena with four walls |
-| `wallthickness` | 0.05 | Thickness of the `arena` walls |
+| `wall_thickness` | 0.05 | Thickness of the `arena` walls |
 | `walls` | | Extra walls as `cx,cy,w,h` groups separated by `;` or `|`, e.g. `walls=(0,1,2,0.1;0,-1,2,0.1)` |
 
 Every sample starts from a random configuration drawn from its seed, so the same seed always
@@ -32,7 +32,7 @@ tasks about the swarm itself, such as aggregation and coverage. `arena=1` adds w
 | Key | Default | Meaning |
 |---|---|---|
 | `margin` | 0.3 | Keeps the robots this far from the edges |
-| `startradius` | 0 | Above 0, the robots start bunched up within this distance of the centre |
+| `start_radius` | 0 | Above 0, the robots start bunched up within this distance of the centre |
 
 ### RoundForageEnvironment
 
@@ -41,14 +41,14 @@ nest is counted (statistic `foraged`) and reappears at a random place in the rin
 
 | Key | Default | Meaning |
 |---|---|---|
-| `nestlimit` | 0.5 | Nest radius |
-| `foragelimit` | 2.0 | Outer radius of the ring where prey appear |
-| `forbiddenarea` | 5.0 | Distance beyond which `SimpleForagingEvaluationFunction` penalises robots |
-| `numberofpreys` | 20 | Number of prey |
-| `startspread` | 0 | Above 0, robots start at random places within this distance of the nest centre, with random headings. At 0 they all start at their `x`, `y`. |
-| `densityofpreys` | | Prey per m² of the forage area, instead of `numberofpreys` |
+| `nest_limit` | 0.5 | Nest radius |
+| `forage_limit` | 2.0 | Outer radius of the ring where prey appear |
+| `forbidden_area` | 5.0 | Distance beyond which `SimpleForagingEvaluationFunction` penalises robots |
+| `num_prey` | 20 | Number of prey |
+| `start_spread` | 0 | Above 0, robots start at random places within this distance of the nest centre, with random headings. At 0 they all start at their `x`, `y`. |
+| `prey_density` | | Prey per m² of the forage area, instead of `num_prey` |
 
-With `numberofpreys=0` it is the classic "go to the nest" arena.
+With `num_prey=0` it is the classic "go to the nest" arena.
 
 ### TwoNestForageEnvironment
 
@@ -58,11 +58,11 @@ around them. Food delivered to a nest disappears and is counted in `foraged_a` o
 
 | Key | Default | Meaning |
 |---|---|---|
-| `nestdistance` | 2.0 | Distance between the nest centres |
-| `nestlimit` | 0.5 | Nest radius |
-| `foragelimit` | 2.0 | Food appears within this radius of the centre, outside the nests |
-| `amountfood` | 20 | Number of food items |
-| `densityoffood` | | Food per m², instead of `amountfood` |
+| `nest_distance` | 2.0 | Distance between the nest centres |
+| `nest_limit` | 0.5 | Nest radius |
+| `forage_limit` | 2.0 | Food appears within this radius of the centre, outside the nests |
+| `amount_food` | 20 | Number of food items |
+| `food_density` | | Food per m², instead of `amount_food` |
 
 ### GroupedPreyEnvironment
 
@@ -71,15 +71,15 @@ nest is counted and goes back to the spot.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `nestlimit` | 0.5 | Nest radius |
-| `amountoffood` | 10 | Number of prey |
-| `preymindistance`, `preymaxdistance` | 3, 5 | Distance range of the prey spot from the nest |
-| `preyangle` | random | Fixed direction of the spot, in radians |
-| `preyincreasedistance` | off | Sample *k* of `totalsamples` puts the spot progressively farther away |
-| `totalsamples` | 5 | Used with `preyincreasedistance` |
-| `redeployprey` | off | When every prey has been collected, move the spot and start again |
-| `redeploycounter` | 0 | With `redeployprey`, how many deliveries before prey stop returning to the spot |
-| `forbiddenarea` | 5 | Half the arena size |
+| `nest_limit` | 0.5 | Nest radius |
+| `amount_of_food` | 10 | Number of prey |
+| `prey_min_distance`, `prey_max_distance` | 3, 5 | Distance range of the prey spot from the nest |
+| `prey_angle` | random | Fixed direction of the spot, in radians |
+| `prey_increase_distance` | off | Sample *k* of `total_samples` puts the spot progressively farther away |
+| `total_samples` | 5 | Used with `prey_increase_distance` |
+| `redeploy_prey` | off | When every prey has been collected, move the spot and start again |
+| `redeploy_counter` | 0 | With `redeploy_prey`, how many deliveries before prey stop returning to the spot |
+| `forbidden_area` | 5 | Half the arena size |
 
 ### DoubleLightPoleEnvironment
 
@@ -87,24 +87,24 @@ Two light poles for phototaxis tasks (use `LightTypeSensor`).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `widthpole`, `heightpole` | −1, 0 | Position of the first pole |
-| `lightpoledistance` | 2.0 | Distance from the first pole to the second, along x |
-| `lightpoleradius` | 0.1 | Pole radius |
+| `width_pole`, `height_pole` | −1, 0 | Position of the first pole |
+| `light_pole_distance` | 2.0 | Distance from the first pole to the second, along x |
+| `light_pole_radius` | 0.1 | Pole radius |
 
 ### PhototaxisEnvironment
 
 One light at a random place in every sample; every robot starts at a random place at
-least `mindistance` from it, with a random heading. Use with `LightTypeSensor` and
+least `min_distance` from it, with a random heading. Use with `LightTypeSensor` and
 `PhototaxisEvaluationFunction` (or `PhotophobiaEvaluationFunction`). `arena=1` adds walls.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `lightradius` | 0.1 | Light radius |
-| `mindistance` | 1.5 | Smallest distance from a robot's start to the light |
+| `light_radius` | 0.1 | Light radius |
+| `min_distance` | 1.5 | Smallest distance from a robot's start to the light |
 | `margin` | 0.3 | Keeps the light and the robots this far from the edges |
 | `lightposition`, `startposition` | random | Fixed places instead, such as `lightposition=(0,1.5)`. Use them with `walls`, which random places ignore. |
-| `startspread` | 0 | With `startposition`, robots start at random within this distance of it |
-| `startorientation` | random | Fixed heading at the start, in degrees |
+| `start_spread` | 0 | With `startposition`, robots start at random within this distance of it |
+| `start_orientation` | random | Fixed heading at the start, in degrees |
 
 ### CollectiveTransportEnvironment
 
@@ -115,10 +115,10 @@ enough robots touch it. The statistic `delivered` is 1 once its centre has been 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `robotsneeded` | 3 | Robots that must touch the object for it to move |
-| `objectradius` | 0.2 | Radius of the object |
-| `targetradius` | 0.4 | Radius of the target zone |
-| `mindistance` | 1.2 | The object starts at least this far from the target, if there is room |
+| `robots_needed` | 3 | Robots that must touch the object for it to move |
+| `object_radius` | 0.2 | Radius of the object |
+| `target_radius` | 0.4 | Radius of the target zone |
+| `min_distance` | 1.2 | The object starts at least this far from the target, if there is room |
 | `margin` | 0.3 | Keeps the target and the robots away from the edges. The object also gets room for a robot behind it. |
 
 ### PredatorPreyEnvironment
@@ -132,12 +132,12 @@ the predators and `EvasionEvaluationFunction` for the prey.
 |---|---|---|
 | `predators` | 3 | Number of predators. All other robots are prey. |
 | `catchers` | 1 | Predators that must be at a prey at once to catch it |
-| `catchdistance` | 0.03 | How close to touching the prey they must be |
-| `preybehaviour` | flee | `flee`: the prey run from predators by a fixed rule, whatever the controller says (robots with a `TwoWheelActuator` only). `controller`: the controller drives them. |
-| `fleerange` | 1.0 | With `flee`, how far away the prey notice a predator |
-| `preyspeed` | 1.0 | Speed of the prey, relative to the predators |
+| `catch_distance` | 0.03 | How close to touching the prey they must be |
+| `prey_behaviour` | flee | `flee`: the prey run from predators by a fixed rule, whatever the controller says (robots with a `TwoWheelActuator` only). `controller`: the controller drives them. |
+| `flee_range` | 1.0 | With `flee`, how far away the prey notice a predator |
+| `prey_speed` | 1.0 | Speed of the prey, relative to the predators |
 | `respawn` | on | A caught prey reappears away from the predators. With 0 it is out for the rest of the sample. |
-| `mindistance` | 1.0 | The prey start, and reappear, at least this far from every predator, if there is room |
+| `min_distance` | 1.0 | The prey start, and reappear, at least this far from every predator, if there is room |
 | `margin` | 0.3 | Keeps the starting places away from the edges |
 
 ## 3D environments
@@ -149,9 +149,9 @@ for a guide.
 | Key | Default | Meaning |
 |---|---|---|
 | `ceiling` | 3.0 | Height of the ceiling |
-| `numberofobstacles` | 0 | Floating spherical obstacles, placed at random |
-| `obstacleradius` | 0.2 | Smallest obstacle radius |
-| `obstaclemaxradius` | = obstacleradius | Largest obstacle radius |
+| `num_obstacles` | 0 | Floating spherical obstacles, placed at random |
+| `obstacle_radius` | 0.2 | Smallest obstacle radius |
+| `obstacle_max_radius` | = obstacle_radius | Largest obstacle radius |
 | `boundary` | depends | Radius of the cylinder robots cannot leave |
 
 ### AerialForageEnvironment
@@ -162,13 +162,13 @@ inside an obstacle. Alias `Forage3DEnvironment`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `nestlimit` | 0.5 | Nest sphere radius |
-| `nestheight` | ceiling / 2 | Height of the nest centre |
-| `foragelimit` | 2.5 | Prey appear within this horizontal distance of the centre |
-| `numberofpreys` | 20 | Number of prey |
-| `preyminheight`, `preymaxheight` | 0.3, ceiling − 0.3 | Height range of the prey |
-| `startspread` | 0.8 × nestlimit | How far from the nest centre robots start |
-| `boundary` | foragelimit + 0.5 | |
+| `nest_limit` | 0.5 | Nest sphere radius |
+| `nest_height` | ceiling / 2 | Height of the nest centre |
+| `forage_limit` | 2.5 | Prey appear within this horizontal distance of the centre |
+| `num_prey` | 20 | Number of prey |
+| `prey_min_height`, `prey_max_height` | 0.3, ceiling − 0.3 | Height range of the prey |
+| `start_spread` | 0.8 × nest_limit | How far from the nest centre robots start |
+| `boundary` | forage_limit + 0.5 | |
 
 ### Navigation3DEnvironment
 
@@ -180,8 +180,8 @@ inside it. Alias `ObstacleField3DEnvironment`.
 | Key | Default | Meaning |
 |---|---|---|
 | `length` | 6 | Length of the course |
-| `targetradius` | 0.4 | Target sphere radius |
-| `lateralrange` | 1.0 | Largest sideways offset of the target |
-| `numberofobstacles` | 12 | |
-| `obstacleradius`, `obstaclemaxradius` | 0.25, 0.45 | |
+| `target_radius` | 0.4 | Target sphere radius |
+| `lateral_range` | 1.0 | Largest sideways offset of the target |
+| `num_obstacles` | 12 | |
+| `obstacle_radius`, `obstacle_max_radius` | 0.25, 0.45 | |
 | `boundary` | length / 2 + 1 | |

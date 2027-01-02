@@ -78,7 +78,7 @@ def describe(text: str) -> str:
     """An experiment file in a few words."""
     cfg = parse_conf_string(text)
     robots = cfg["--robots"]
-    n, kind = robots.int("numberofrobots", 1), robots.classname() or "robots"
+    n, kind = robots.int("num_robots", 1), robots.classname() or "robots"
     out = [f"{n} × {ROBOTS.get(kind, kind)}"]
     goal = cfg.get("--evaluation")
     if goal is not None and goal.classname():

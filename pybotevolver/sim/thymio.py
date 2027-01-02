@@ -17,7 +17,7 @@ import numpy as np
 
 from ..config import Args
 from ..registry import register
-from .kernels import _maybe_jit
+from .kernels import EDGE, _box_gap, _maybe_jit
 from .robots import DifferentialDriveRobot
 from .sensors import ConeTypeSensor, Sensor
 from .world import World
@@ -42,7 +42,7 @@ class Thymio2Robot(DifferentialDriveRobot):
         if "radius" not in args and "diameter" not in args:
             args.set("radius", str(RADIUS))
         super().__init__(world, args)
-        self.distance_wheels = args.float("distancewheels", DISTANCE_WHEELS)
+        self.distance_wheels = args.float("distance_wheels", DISTANCE_WHEELS)
 
 
 # ----------------------------------------------------------------------------- sensors
@@ -80,12 +80,42 @@ _ray_box = _maybe_jit(_ray_box_py)
 
 def _proximity_py(pos, ori, active, robot_radius, places, angles, reach, opening, rays,
                   prey_pos, prey_seen, prey_radius, walls, wall_active, out):
-    """(range - d) / range for the closest wall, robot or prey hit by the rays of each sensor."""
+    """(range - d) / range for the closest wall, robot or prey hit by the rays of each sensor. First
+    finds the bodies close enough to be seen at all; with none of them around every reading is 0."""
     E, N = ori.shape
+    P, W = prey_seen.shape[1], walls.shape[1]
+    discs, boxes = np.empty((N + P, 3)), np.empty((W, 4))
+    arm = 0.0                                    # how far the sensors are from the centre of the robot
+    for k in range(places.shape[0]):
+        arm = max(arm, math.sqrt(places[k, 0] ** 2 + places[k, 1] ** 2))
+    arm += EDGE
     for e in range(E):
         r = reach[e]
         for n in range(N):
             if not active[e, n] or r <= 0:
+                continue
+            px, py, n_discs, n_boxes = pos[e, n, 0], pos[e, n, 1], 0, 0
+            for j in range(N + P):
+                if j < N:
+                    if j == n or not active[e, j]:
+                        continue
+                    bx, by, br = pos[e, j, 0], pos[e, j, 1], robot_radius
+                else:
+                    if not prey_seen[e, j - N]:
+                        continue
+                    bx, by, br = prey_pos[e, j - N, 0], prey_pos[e, j - N, 1], prey_radius
+                if (bx - px) ** 2 + (by - py) ** 2 <= (r + arm + br) ** 2:
+                    discs[n_discs, 0], discs[n_discs, 1], discs[n_discs, 2] = bx, by, br
+                    n_discs += 1
+            for j in range(W):
+                if wall_active[e, j] and _box_gap(px, py, walls[e, j, 0], walls[e, j, 1], walls[e, j, 2],
+                                                  walls[e, j, 3]) <= r + arm:
+                    hw, hh = walls[e, j, 2] / 2, walls[e, j, 3] / 2
+                    boxes[n_boxes, 0], boxes[n_boxes, 1] = walls[e, j, 0] - hw, walls[e, j, 0] + hw
+                    boxes[n_boxes, 2], boxes[n_boxes, 3] = walls[e, j, 1] - hh, walls[e, j, 1] + hh
+                    n_boxes += 1
+            if n_discs + n_boxes == 0:
+                out[e, n, :] = 0.0
                 continue
             c, s = math.cos(ori[e, n]), math.sin(ori[e, n])
             for k in range(angles.shape[0]):
@@ -95,18 +125,10 @@ def _proximity_py(pos, ori, active, robot_radius, places, angles, reach, opening
                 for q in range(rays):
                     a = ori[e, n] + angles[k] + opening[e] * (q / (rays - 1) - 0.5)
                     dx, dy = math.cos(a), math.sin(a)
-                    for j in range(N):
-                        if j != n and active[e, j]:
-                            best = min(best, _ray_disc(x, y, dx, dy, pos[e, j, 0], pos[e, j, 1], robot_radius))
-                    for j in range(prey_seen.shape[1]):
-                        if prey_seen[e, j]:
-                            best = min(best, _ray_disc(x, y, dx, dy, prey_pos[e, j, 0], prey_pos[e, j, 1],
-                                                       prey_radius))
-                    for j in range(walls.shape[1]):
-                        if wall_active[e, j]:
-                            hw, hh = walls[e, j, 2] / 2, walls[e, j, 3] / 2
-                            best = min(best, _ray_box(x, y, dx, dy, walls[e, j, 0] - hw, walls[e, j, 0] + hw,
-                                                      walls[e, j, 1] - hh, walls[e, j, 1] + hh))
+                    for j in range(n_discs):
+                        best = min(best, _ray_disc(x, y, dx, dy, discs[j, 0], discs[j, 1], discs[j, 2]))
+                    for j in range(n_boxes):
+                        best = min(best, _ray_box(x, y, dx, dy, boxes[j, 0], boxes[j, 1], boxes[j, 2], boxes[j, 3]))
                 out[e, n, k] = (r - best) / r
 
 
@@ -135,12 +157,12 @@ class ThymioProximitySensor(ConeTypeSensor):
         super().__init__(world, robot, sid, args)
         self.angles = self.ANGLES
         self.n_values = self.nn_values = len(self.ANGLES)
-        self.rays = max(3, args.int("numberofrays", 5) | 1)  # odd, so that one points straight ahead
-        self.readings = np.zeros((world.E, world.N, self.n_values))
+        self.rays = max(3, args.int("num_rays", 5) | 1)  # odd, so that one points straight ahead
+        self.readings = np.zeros((world.num_envs, world.num_robots, self.n_values))
 
     def update(self) -> None:
         w = self.world
-        self.readings = np.zeros((w.E, w.N, self.n_values))
+        self.readings = np.zeros((w.num_envs, w.num_robots, self.n_values))
         _proximity(w.robot_pos, w.robot_ori, w.robot_active, float(w.robot_radius), self.PLACES, self.angles,
                    self.range, self.opening, self.rays, w.prey_pos, w.prey_enabled, float(w.prey_radius),
                    w.walls, w.wall_active, self.readings)
@@ -156,7 +178,7 @@ class ThymioGroundSensor(Sensor):
     def __init__(self, world: World, robot, sid: int, args: Args):
         super().__init__(world, robot, sid, args)
         self.n_values = self.nn_values = 2
-        self.readings = np.zeros((world.E, world.N, 2))
+        self.readings = np.zeros((world.num_envs, world.num_robots, 2))
 
     def update(self) -> None:
         w = self.world

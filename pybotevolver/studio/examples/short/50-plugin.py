@@ -26,7 +26,7 @@ class StayInTheMiddle(EvaluationFunction):
     def update(self, simulator):
         w = simulator.world
         near = np.linalg.norm(w.robot_pos, axis=-1) < 1
-        self.fitness += near.mean(axis=-1) / w.steps
+        self.total += near.mean(axis=-1) / w.steps
 ''')
 
 # %%

@@ -13,7 +13,7 @@ import numpy as np
 from ..config import Args, Config, load_config
 from .tasks import build_config, task
 
-# the compiled kernels share one random generator, so simulations in the server take turns
+# simulations in the server take turns
 LOCK = threading.Lock()
 TEST_LAYOUTS = 50
 MAX_FRAMES = 450
@@ -116,13 +116,16 @@ def untrained(setup: Dict[str, Any]):
 def _simulator(cfg: Config, genome, seeds, robots: Optional[int], stopped: int = 0, blind: int = 0):
     """``stopped`` robots break down and ``blind`` ones lose their sensors halfway through the trial."""
     from ..evolution.evaluation import create_evaluation
-    from ..experiment import make_simulator, with_failures
+    from ..experiment import with_failures
+    from ..sim.simulator import Simulator
     if stopped or blind:
         cfg = with_failures(cfg, robots=int(stopped), sensors=int(blind), start=0.5)
     if robots:
         cfg = cfg.copy()
-        cfg["--robots"].set("numberofrobots", int(robots))
-    sim = make_simulator(cfg, seeds=seeds, genome=genome, noise_seed=int(seeds[0]) % 2 ** 31)
+        cfg["--robots"].set("num_robots", int(robots))
+    sim = Simulator(cfg, seeds, noise_seed=int(seeds[0]) % 2 ** 31)
+    if genome is not None and sim.controller.evolvable:
+        sim.set_genomes(np.asarray(genome))
     ev = create_evaluation(sim, cfg["--evaluation"])
     sim.add_callback(ev)
     return sim, ev
@@ -212,12 +215,12 @@ def record(cfg: Config, genome, seed: int, setup: Dict[str, Any], robots: Option
             values.append(np.concatenate([i.values()[0] for i in ctrl.inputs], -1) * 100)
             acts.append(act() * 100)
             hits.append(w.collided[0].astype(int))
-            score.append(float(np.asarray(ev.get_fitness())[0]))
-            if w.P:
+            score.append(float(np.asarray(ev.fitness())[0]))
+            if w.num_prey:
                 prey.append(np.where((w.prey_active[0] & (w.prey_carrier[0] < 0))[:, None], w.prey_pos[0] * 1000, 99999))
             if flies:
                 z.append(w.robot_z[0] * 1000)
-                if w.P:
+                if w.num_prey:
                     prey_z.append(w.prey_z[0] * 1000)
 
         sim.sense()
@@ -230,7 +233,7 @@ def record(cfg: Config, genome, seed: int, setup: Dict[str, Any], robots: Option
         if flies:
             balls = w.obstacles[0][w.obstacle_active[0]]
             space = dict(ceiling=float(w.ceiling), balls=np.round(balls, 3).tolist(), z=_ints(np.stack(z), 1),
-                         prey_z=_ints(np.stack(prey_z), 1) if w.P else [])
+                         prey_z=_ints(np.stack(prey_z), 1) if w.num_prey else [])
         sensors = [describe_sensor(s) for s in sim.robot.sensors]
         for s in sensors:
             if s["kind"] == "NestSensor" and setup["task"] == "cross":
@@ -244,14 +247,14 @@ def record(cfg: Config, genome, seed: int, setup: Dict[str, Any], robots: Option
             x, y = w.nest_pos[0, 0]
             nest = dict(x=float(x), y=float(y), z=float(w.nest_z[0, 0]) if flies else 0, r=float(w.nest_radius[0, 0]))
         return dict(
-            robot=setup["robot"], frames=len(pose), seconds=w.steps * w.dt, robots=w.N, radius=w.robot_radius,
+            robot=setup["robot"], frames=len(pose), seconds=w.steps * w.dt, robots=w.num_robots, radius=w.robot_radius,
             size=2 * w.boundary if flies else w.width, controllers=setup["shared"]["controllers"],
             nest=nest, food=float(w.prey_radius), **space, **fails,
             light=dict(x=float(w.light_pos[0, 0, 0]), y=float(w.light_pos[0, 0, 1]), r=float(w.light_radius[0, 0]))
             if w.light_pos.shape[1] else None,
             watch=setup["world"].get("radius") if setup["task"] == "spread" else None,
-            sensors=sensors, actions=actions, prey=w.P, seed=seed, score_name=task(setup["task"])["score"],
-            pose=_ints(np.stack(pose), 1), prey_pos=_ints(np.stack(prey), 1) if w.P else [], carry=_ints(np.stack(carry), 1),
+            sensors=sensors, actions=actions, prey=w.num_prey, seed=seed, score_name=task(setup["task"])["score"],
+            pose=_ints(np.stack(pose), 1), prey_pos=_ints(np.stack(prey), 1) if w.num_prey else [], carry=_ints(np.stack(carry), 1),
             values=_ints(np.stack(values), 1), acts=_ints(np.stack(acts), 1), hits=_ints(np.stack(hits), 1),
             score=[round(x, 4) for x in score])
 
@@ -262,7 +265,7 @@ def test(cfg: Config, genome, robots: Optional[int] = None, stopped: int = 0, bl
     with LOCK:
         sim, ev = _simulator(cfg, genome, seeds, robots, stopped, blind)
         sim.run()
-        f = np.asarray(ev.get_fitness(), dtype=float)
+        f = np.asarray(ev.fitness(), dtype=float)
     return dict(layouts=len(f), mean=float(f.mean()), sd=float(f.std()), low=float(f.min()), high=float(f.max()),
                 scores=[round(x, 4) for x in np.sort(f).tolist()])
 

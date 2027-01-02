@@ -13,7 +13,7 @@
 import numpy as np
 from pybotevolver import make_simulator
 
-many = make_simulator(experiment, seeds=range(200))
+many = make_simulator(experiment, seed=range(200))
 print("positions:", many.world.robot_pos.shape, "= worlds, robots, x and y")
 
 to_light = np.linalg.norm(many.world.robot_pos - many.world.light_pos[:, :1], axis=-1)      # (worlds, robots)

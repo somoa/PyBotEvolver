@@ -11,7 +11,7 @@ import numpy as np
 
 from ..config import Args
 from ..registry import register
-from ..sim.kernels import ctrnn_step, mlp_step, HAVE_NUMBA
+from ..sim.kernels import ctrnn_start, ctrnn_step, mlp_step, HAVE_NUMBA
 
 
 def sigmoid(x: np.ndarray) -> np.ndarray:
@@ -26,7 +26,7 @@ class NeuralNetwork:
         self.genome_length = 0
         self.weights = None
         # reproduce JBotEvolver's approximate exp (jafama expQuick) for Java-evolved weights
-        self.java_math = args.bool("javamath")
+        self.java_math = args.bool("java_math")
 
     def set_weights(self, weights: np.ndarray, n_robots: int) -> None:
         """weights: (E, genome_length)."""
@@ -52,12 +52,12 @@ class CTRNNMultilayer(NeuralNetwork):
 
     def __init__(self, n_inputs, n_outputs, args):
         super().__init__(n_inputs, n_outputs, args)
-        self.H = args.int("hiddennodes", 5)
+        self.H = args.int("hidden_nodes", 5)
         A, B, C = n_inputs, self.H, n_outputs
         self.genome_length = (A + 1) * B + B * B + (B + 1) * C + B
         # JBotEvolver never reset the output layer between steps (its state is accumulated);
-        # keep that behaviour for compatibility unless resetoutputs=1
-        self.reset_outputs = args.bool("resetoutputs")
+        # keep that behaviour for compatibility unless reset_outputs=1
+        self.reset_outputs = args.bool("reset_outputs")
 
     def set_weights(self, weights, n_robots):
         A, B, C = self.n_inputs, self.H, self.n_outputs
@@ -83,11 +83,15 @@ class CTRNNMultilayer(NeuralNetwork):
         E = self.w_ih.shape[0]
         self.h = np.zeros((E, self.n_robots, self.H))
         self.out = np.zeros((E, self.n_robots, self.n_outputs))
+        self._z = None                          # sigmoid(h + b_h), which the compiled step keeps
 
     def propagate(self, x):
         if HAVE_NUMBA or self.java_math:
+            if self._z is None:
+                self._z = np.empty_like(self.h)
+                ctrnn_start(self.h, self.b_h, self._z, self.java_math)
             ctrnn_step(np.ascontiguousarray(x), self.w_ih, self.w_hh, self.b_h, self.tau, self.w_ho, self.b_o,
-                       self.h, self.out, self.TIME_STEP, not self.reset_outputs, self.java_math)
+                       self.h, self._z, self.out, self.TIME_STEP, not self.reset_outputs, self.java_math)
             return self.out
         h = self.h
         z = sigmoid(h + self.b_h[:, None, :])
@@ -106,7 +110,7 @@ class CTRNNMultilayer(NeuralNetwork):
 class MultilayerPerceptron(NeuralNetwork):
     def __init__(self, n_inputs, n_outputs, args):
         super().__init__(n_inputs, n_outputs, args)
-        self.H = args.int("hiddennodes", 5)
+        self.H = args.int("hidden_nodes", 5)
         A, B, C = n_inputs, self.H, n_outputs
         self.genome_length = (A + 1) * B + (B + 1) * C
 

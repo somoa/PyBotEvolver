@@ -6,7 +6,7 @@
 
 # %% [markdown]
 # ## A score for the whole swarm
-# Some goals belong to the swarm and not to one robot. A class can look at all robots together: `get_fitness` returns one number for each world, and
+# Some goals belong to the swarm and not to one robot. A class can look at all robots together: `fitness` returns one number for each world, and
 # its value at the end of the trial counts. `@register` gives the class a name, and the experiment asks for it by that name.
 # Here only the **last** robot counts, the one that is farthest from the light.
 
@@ -21,7 +21,7 @@ from pybotevolver.studio import train, with_fitness
 class NobodyLeftBehind(EvaluationFunction):
     """1 when every robot is at the light at the end, less for the distance of the last one."""
 
-    def get_fitness(self):
+    def fitness(self):
         world = self.simulator.world
         to_light = np.linalg.norm(world.robot_pos - world.light_pos[:, :1], axis=-1)      # (worlds, robots)
         return 1 - to_light.max(axis=1) / world.width                                     # one number for each world
@@ -33,5 +33,5 @@ all_of_them = train(together)
 # %% [markdown]
 # **Change it**
 # - Count the average robot instead: `mean` for `max`. Which one learns faster, and why?
-# - To add something up on the way, write `update(self, simulator)`. It runs after every step and can add to `self.fitness`.
+# - To add something up on the way, write `update(self, simulator)`. It runs after every step and can add to `self.total`.
 

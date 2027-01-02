@@ -27,9 +27,9 @@ SECTIONS: List[Dict[str, Any]] = [
               "Trains the robots: with deep RL if the experiment has an --rl section, otherwise with evolution. "
               "live=False leaves out the picture of the robots.",
               "from pybotevolver.studio import train\n\nresult = train(experiment)"),
-        entry("evaluate", "evaluate(what, layouts=50, robots=None, stopped=0, blind=0)",
+        entry("evaluate", "evaluate(what, episodes=50, robots=None, stopped=0, blind=0)",
               "Scores it on layouts that it has never seen. They are the same every time, so that scores can be compared.",
-              "from pybotevolver.studio import evaluate\n\nscores = evaluate(result, layouts=50)\nscores"),
+              "from pybotevolver.studio import evaluate\n\nscores = evaluate(result, episodes=50)\nscores"),
         entry("curves", "curves(a, b)", "Up to three learning curves in one chart.",
               'from pybotevolver.studio import curves\n\ncurves({"first": result, "second": result2})'),
         entry("by_hand", "by_hand(experiment, program)",
@@ -68,7 +68,7 @@ scored = with_fitness(experiment, my_score)"""),
 from pybotevolver.studio import with_sensor
 
 # how close the walls are in 8 directions, up to 1 metre away
-seeing = with_sensor(experiment, "WallRaySensor", range=1, numbersensors=8, angle=45)"""),
+seeing = with_sensor(experiment, "WallRaySensor", range=1, num_sensors=8, angle=45)"""),
     ]),
     dict(id="me", title="Programming a robot: me", about="A program for by_hand gets me, the robot that it drives.", items=[
         entry("me.sense", 'me.sense("light")',
@@ -98,9 +98,9 @@ seeing = with_sensor(experiment, "WallRaySensor", range=1, numbersensors=8, angl
     dict(id="world", title="Your own score or sensor: world",
          about="Your function gets world after every step. Many trials run side by side, so arrays have a row for each of the E worlds "
                "and a column for each of the N robots. Return an array of that shape.", items=[
-        entry("world.E", "world.E, world.N", "How many worlds are simulated side by side, and how many robots are in each.",
-              "points = np.zeros((world.E, world.N))"),
-        entry("world.N", "world.N", "How many robots are in each world."),
+        entry("world.num_envs", "world.num_envs, world.num_robots", "How many worlds are simulated side by side, and how many robots are in each.",
+              "points = np.zeros((world.num_envs, world.num_robots))"),
+        entry("world.num_robots", "world.num_robots", "How many robots are in each world."),
         entry("world.robot_pos", "world.robot_pos", "Where the robots are, in metres from the middle: (E, N, 2).",
               "from_middle = np.linalg.norm(world.robot_pos, axis=-1)"),
         entry("world.robot_ori", "world.robot_ori", "Where the robots are heading, in radians: (E, N).", "heading = np.cos(world.robot_ori)"),
@@ -128,9 +128,9 @@ seeing = with_sensor(experiment, "WallRaySensor", range=1, numbersensors=8, angl
     ]),
     dict(id="results", title="Results", about="What the functions return. Each has .plot(), which draws it with Matplotlib so that you can change the chart.", items=[
         entry("result.score", "train(...).score", "The last score of the learning curve. Use evaluate for a fairer one."),
-        entry("result.history", "train(...).history", "A list with a dict for each generation or training round: k, x (steps taken), t (seconds), score, low, high.",
+        entry("result.history", "train(...).history", "A list with a dict for each generation or training round: iteration, steps (taken by all robots), seconds, score, mean, low, high.",
               'best = max(row["score"] for row in result.history)\nbest'),
-        entry("result.genome", "train(...).genome", "The weights that evolution found. None after deep RL."),
+        entry("result.best_genome", "train(...).best_genome", "The weights that evolution found. None after deep RL."),
         entry("result.experiment", "train(...).experiment", "The experiment with its trained robots."),
         entry("result.folder", "train(...).folder", "Where the files of a deep RL training are."),
         entry("replay.paths", "watch(...).paths", "Where the robots went, in metres: an array (moments, robots, 2).",
@@ -142,10 +142,10 @@ seeing = with_sensor(experiment, "WallRaySensor", range=1, numbersensors=8, angl
         entry("parse_conf_string", 'parse_conf_string("""...""")', "Makes an experiment from text. The Experiment tool writes one for you."),
         entry("load_config", 'load_config("file.conf")', "Reads an experiment file, such as those in the folder examples."),
         entry("experiment.copy", "experiment.copy()", "A copy that you can change without changing the original.",
-              'bigger = experiment.copy()\nbigger["--robots"].set("numberofrobots", 10)'),
+              'bigger = experiment.copy()\nbigger["--robots"].set("num_robots", 10)'),
         entry("experiment.set", 'experiment["--robots"].set(key, value)', "Changes a setting. The sections are in the text of the experiment."),
-        entry("make_simulator", "make_simulator(experiment, seeds=[1], genome=None)", "The simulator itself, to take the steps of a trial yourself. seeds has one layout for each world.",
-              "from pybotevolver import make_simulator\n\nsim = make_simulator(result.experiment, seeds=[1], genome=result.genome)\nfor step in range(sim.steps):\n"
+        entry("make_simulator", "make_simulator(experiment, seed=1, genome=None)", "The simulator itself, to take the steps of a trial yourself. seed can be a list with one layout for each world.",
+              "from pybotevolver import make_simulator\n\nsim = make_simulator(result.experiment, seed=1, genome=result.best_genome)\nfor step in range(sim.steps):\n"
               "    sim.step()\nsim.world.robot_pos[0]       # where the robots are at the end"),
     ]),
 ]

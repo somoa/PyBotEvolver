@@ -141,18 +141,18 @@ def move_policy_files(config, folder: str) -> None:
 class Policy:
     """Maps network inputs to network outputs for the robots of one group.
 
-    ``n_worlds`` and ``n_robots`` are the batch shape the policy will see. ``base_dir`` is the
+    ``num_envs`` and ``n_robots`` are the batch shape the policy will see. ``base_dir`` is the
     experiment file's folder, used to find files named relative to it.
     """
 
     evolvable = False   # True when its parameters come from an evolved genome
     trainable = False   # True when reinforcement learning can train it
 
-    def __init__(self, n_inputs: int, n_outputs: int, n_worlds: int, n_robots: int, args: Args,
+    def __init__(self, n_inputs: int, n_outputs: int, num_envs: int, n_robots: int, args: Args,
                  base_dir: Optional[str] = None):
         self.n_inputs = n_inputs
         self.n_outputs = n_outputs
-        self.n_worlds = n_worlds
+        self.num_envs = num_envs
         self.n_robots = n_robots
         self.args = args if args is not None else Args()
         self.base_dir = base_dir or os.getcwd()
@@ -216,8 +216,8 @@ class NetworkPolicy(Policy):
     the genomes of all such groups one after the other.
     """
 
-    def __init__(self, n_inputs, n_outputs, n_worlds, n_robots, args, base_dir=None):
-        super().__init__(n_inputs, n_outputs, n_worlds, n_robots, args, base_dir)
+    def __init__(self, n_inputs, n_outputs, num_envs, n_robots, args, base_dir=None):
+        super().__init__(n_inputs, n_outputs, num_envs, n_robots, args, base_dir)
         net_args = self.args.sub("network") or Args("classname=CTRNNMultilayer")
         self.network = lookup("network", net_args.classname() or "CTRNNMultilayer")(n_inputs, n_outputs, net_args)
         fixed = None
@@ -243,8 +243,8 @@ class NetworkPolicy(Policy):
 
     def set_genomes(self, genomes):
         genomes = np.asarray(genomes, dtype=float)
-        if genomes.shape[0] != self.n_worlds:
-            genomes = np.broadcast_to(genomes[:1], (self.n_worlds, genomes.shape[1]))
+        if genomes.shape[0] != self.num_envs:
+            genomes = np.broadcast_to(genomes[:1], (self.num_envs, genomes.shape[1]))
         self.network.set_weights(np.ascontiguousarray(genomes), self.n_robots)
         self._weights_set = True
 
@@ -306,8 +306,8 @@ class SB3Policy(Policy):
 
     trainable = True
 
-    def __init__(self, n_inputs, n_outputs, n_worlds, n_robots, args, base_dir=None):
-        super().__init__(n_inputs, n_outputs, n_worlds, n_robots, args, base_dir)
+    def __init__(self, n_inputs, n_outputs, num_envs, n_robots, args, base_dir=None):
+        super().__init__(n_inputs, n_outputs, num_envs, n_robots, args, base_dir)
         self.model = None
         self.deterministic = not self.args.flag_is_false("deterministic")
         self._state = None
@@ -317,8 +317,8 @@ class SB3Policy(Policy):
             self.model = cls.load(self.path(), device=self.args.str("device", "cpu"))
 
     @classmethod
-    def from_model(cls, model, n_inputs, n_outputs, n_worlds, n_robots, deterministic=False) -> "SB3Policy":
-        p = cls(n_inputs, n_outputs, n_worlds, n_robots, Args(f"deterministic={int(deterministic)}"))
+    def from_model(cls, model, n_inputs, n_outputs, num_envs, n_robots, deterministic=False) -> "SB3Policy":
+        p = cls(n_inputs, n_outputs, num_envs, n_robots, Args(f"deterministic={int(deterministic)}"))
         p.model = model
         return p
 
@@ -328,7 +328,7 @@ class SB3Policy(Policy):
 
     def reset(self):
         self._state = None
-        self._start = np.ones(self.n_worlds * self.n_robots, dtype=bool)
+        self._start = np.ones(self.num_envs * self.n_robots, dtype=bool)
 
     def act(self, obs):
         E, N = obs.shape[:2]
@@ -357,8 +357,8 @@ class TorchPolicy(Policy):
 
     trainable = True
 
-    def __init__(self, n_inputs, n_outputs, n_worlds, n_robots, args, base_dir=None):
-        super().__init__(n_inputs, n_outputs, n_worlds, n_robots, args, base_dir)
+    def __init__(self, n_inputs, n_outputs, num_envs, n_robots, args, base_dir=None):
+        super().__init__(n_inputs, n_outputs, num_envs, n_robots, args, base_dir)
         self.module = None
         self.deterministic = not self.args.flag_is_false("deterministic")
         if self.path():
@@ -366,8 +366,8 @@ class TorchPolicy(Policy):
             self.module = load_actor_critic(self.path())
 
     @classmethod
-    def from_module(cls, module, n_inputs, n_outputs, n_worlds, n_robots, deterministic=True) -> "TorchPolicy":
-        p = cls(n_inputs, n_outputs, n_worlds, n_robots, Args(f"deterministic={int(deterministic)}"))
+    def from_module(cls, module, n_inputs, n_outputs, num_envs, n_robots, deterministic=True) -> "TorchPolicy":
+        p = cls(n_inputs, n_outputs, num_envs, n_robots, Args(f"deterministic={int(deterministic)}"))
         p.module = module
         return p
 
@@ -396,11 +396,11 @@ class TorchPolicy(Policy):
         return out
 
 
-def create_policy(args: Optional[Args], n_inputs: int, n_outputs: int, n_worlds: int, n_robots: int,
+def create_policy(args: Optional[Args], n_inputs: int, n_outputs: int, num_envs: int, n_robots: int,
                   base_dir: Optional[str] = None) -> Policy:
     args = args if args is not None else Args("classname=SB3Policy")
     cls = lookup("policy", args.classname() or "SB3Policy")
-    return cls(n_inputs, n_outputs, n_worlds, n_robots, args, base_dir)
+    return cls(n_inputs, n_outputs, num_envs, n_robots, args, base_dir)
 
 
 # ----------------------------------------------------------------------------- controller
@@ -424,10 +424,10 @@ class PolicyController(Controller):
         self.outputs = build_outputs(robot, net_args)
         self.n_inputs = sum(i.n for i in self.inputs)
         self.n_outputs = sum(o.n for o in self.outputs)
-        self.groups = parse_groups(args, world.N)
+        self.groups = parse_groups(args, world.num_robots)
         base_dir = getattr(world, "source_dir", None)
         for g in self.groups:
-            g.policy = create_policy(g.args.sub("policy"), self.n_inputs, self.n_outputs, world.E, g.size, base_dir)
+            g.policy = create_policy(g.args.sub("policy"), self.n_inputs, self.n_outputs, world.num_envs, g.size, base_dir)
             color = g.args.str("color")
             if color:
                 from ..sim.robots import COLORS
@@ -469,7 +469,7 @@ class PolicyController(Controller):
     def set_genomes(self, genomes: np.ndarray) -> None:
         genomes = np.asarray(genomes, dtype=float)
         if genomes.ndim == 1:
-            genomes = np.tile(genomes, (self.world.E, 1))
+            genomes = np.tile(genomes, (self.world.num_envs, 1))
         if genomes.shape[1] != self.genome_length:
             raise ValueError(f"Found {genomes.shape[1]} weights, but the evolvable groups need {self.genome_length}")
         k = 0
@@ -487,13 +487,13 @@ class PolicyController(Controller):
     def observe(self) -> np.ndarray:
         """Network inputs of every robot, (worlds, robots, inputs), from the last sensor update."""
         if not self.inputs:
-            return np.zeros((self.world.E, self.world.N, 0))
+            return np.zeros((self.world.num_envs, self.world.num_robots, 0))
         return np.concatenate([i.values() for i in self.inputs], axis=-1)
 
     def control_step(self) -> None:
         obs = self.observe()
         self.last_obs = obs
-        y = np.full((self.world.E, self.world.N, self.n_outputs), 0.5)
+        y = np.full((self.world.num_envs, self.world.num_robots, self.n_outputs), 0.5)
         for g in self.groups:
             if g.size == 0:
                 continue
@@ -510,6 +510,6 @@ class PolicyController(Controller):
             o.apply(y[..., k:k + o.n])
             k += o.n
         if self.idle.any():
-            idle = np.broadcast_to(self.idle, (self.world.E, self.world.N))
+            idle = np.broadcast_to(self.idle, (self.world.num_envs, self.world.num_robots))
             for a in self.robot.actuators:
                 a.switch_off(idle)

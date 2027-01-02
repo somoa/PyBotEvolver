@@ -35,7 +35,7 @@ class CornerEnvironment(Environment):
         corner = np.floor(u * 4).astype(int)
         sx = np.where(corner % 2 == 0, -1, 1)
         sy = np.where(corner < 2, -1, 1)
-        offset = 0.25 * np.arange(w.N)                  # line the robots up so they do not overlap
+        offset = 0.25 * np.arange(w.num_robots)                  # line the robots up so they do not overlap
         w.robot_pos[..., 0] = sx[:, None] * (w.width / 2 - self.corner_margin - offset)
         w.robot_pos[..., 1] = sy[:, None] * (w.height / 2 - self.corner_margin)
         w.add_nests(np.zeros((1, 2)), 0.3)              # a nest at the centre, so NestSensor can see it
@@ -54,4 +54,4 @@ class GoToCentreEvaluationFunction(EvaluationFunction):
     def update(self, simulator):
         w = simulator.world
         near = (np.linalg.norm(w.robot_pos, axis=-1) < 0.3) & w.robot_active
-        self.fitness += (near.sum(-1) - 0.5 * (w.collided & w.robot_active).sum(-1)) / (w.N * w.steps)
+        self.total += (near.sum(-1) - 0.5 * (w.collided & w.robot_active).sum(-1)) / (w.num_robots * w.steps)

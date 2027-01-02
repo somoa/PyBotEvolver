@@ -15,7 +15,7 @@ Create a file called `circle.conf`:
     classname=DifferentialDriveRobot,
     x=1, y=1,
     sensors=(
-        NestSensor_1=(classname=NestSensor, range=2, numbersensors=4, id=1)
+        NestSensor_1=(classname=NestSensor, range=2, num_sensors=4, id=1)
     ),
     actuators=(
         TwoWheelActuator_1=(classname=TwoWheelActuator, id=1)
@@ -23,13 +23,13 @@ Create a file called `circle.conf`:
 
 --controllers
     classname=NeuralNetworkController,
-    network=(classname=CTRNNMultilayer, hiddennodes=5, inputs=auto, outputs=auto)
+    network=(classname=CTRNNMultilayer, hidden_nodes=5, inputs=auto, outputs=auto)
 
---environment classname=RoundForageEnvironment, numberofpreys=0, steps=500
+--environment classname=RoundForageEnvironment, num_prey=0, steps=500
 
 --evaluation classname=StayAtDistanceToNestEvaluationFunction, distance=0.5
 
---population classname=MuLambdaPopulation, size=50, samples=3, generations=20
+--population classname=MuLambdaPopulation, size=50, episodes=3, generations=20
 
 --random-seed 1
 ```
@@ -128,11 +128,11 @@ the existing `--population` section instead of replacing it.
 
 Open `examples/forage.conf`. Compared with `circle.conf` it changes three things:
 
-* `numberofrobots=5`, plus more sensors: whether the robot carries a prey
+* `num_robots=5`, plus more sensors: whether the robot carries a prey
   (`PreyCarriedSensor`), where the prey are (`PreySensor`) and where the other robots are
   (`RobotSensor`).
 * A `PreyPickerActuator` that lets the network pick up and drop prey.
-* `numberofpreys=20` and `ForagingEvaluationFunction`, which counts the prey brought
+* `num_prey=20` and `ForagingEvaluationFunction`, which counts the prey brought
   back to the nest.
 
 ```bash

@@ -7,8 +7,8 @@ from pybotevolver.controllers.policies import parse_robot_selection
 from pybotevolver.rl.core import RobotSimulation, rl_config
 
 PHOTO = """
---robots classname=DifferentialDriveRobot, numberofrobots={n},
-    sensors=(LightTypeSensor_1=(classname=LightTypeSensor, range=5, numbersensors=4, angle=90, id=1)),
+--robots classname=DifferentialDriveRobot, num_robots={n},
+    sensors=(LightTypeSensor_1=(classname=LightTypeSensor, range=5, num_sensors=4, angle=90, id=1)),
     actuators=(TwoWheelActuator_1=(classname=TwoWheelActuator, id=1))
 --controllers {controllers}
 --environment classname=PhototaxisEnvironment, arena=1, width=4, height=4, steps={steps}
@@ -44,7 +44,7 @@ def test_overlapping_groups_are_rejected():
 
 
 def test_phototaxis_environment_layout():
-    sim = make_simulator(cfg(n=3, controllers="classname=DummyController"), seeds=list(range(20)))
+    sim = make_simulator(cfg(n=3, controllers="classname=DummyController"), seed=list(range(20)))
     w = sim.world
     d = np.linalg.norm(w.robot_pos - w.light_pos[:, :1], axis=-1)
     assert w.light_pos.shape == (20, 1, 2)
@@ -53,17 +53,17 @@ def test_phototaxis_environment_layout():
 
 
 def test_rewards_add_up_to_fitness():
-    s = RobotSimulation(cfg(n=2, steps=60), worlds=5, seed=1)
+    s = RobotSimulation(cfg(n=2, steps=60), num_envs=5, seed=1)
     assert s.learn == ["all"]
-    obs = s.reset()
-    assert obs["all"].shape == (5, 2, 4) and obs["all"].dtype == np.float32
+    obs, infos = s.reset()
+    assert infos == {} and obs["all"].shape == (5, 2, 4) and obs["all"].dtype == np.float32
     rng = np.random.default_rng(0)
     total = np.zeros((5, 2))
     for t in range(60):
-        obs, r, done, info = s.step({"all": rng.uniform(-1, 1, (5, 2, 2))})
+        obs, r, gone, done, info = s.step({"all": rng.uniform(-1, 1, (5, 2, 2))})
         total += r["all"]
-        assert done == (t == 59)
-    robot_fitness = s.rewards["all"].evaluation.get_robot_fitness()
+        assert done.shape == (5,) and (done == (t == 59)).all() and not gone["all"].any()
+    robot_fitness = s.rewards["all"].evaluation.robot_fitness()
     assert np.allclose(total, robot_fitness, atol=1e-5)          # per-robot rewards (sharing=auto)
     assert np.allclose(total.mean(1), info["fitness"], atol=1e-5)
 
@@ -71,11 +71,11 @@ def test_rewards_add_up_to_fitness():
 def test_team_and_final_rewards():
     c = cfg(n=2, steps=30, controllers=SINGLE + ", policy=(classname=SB3Policy), "
             "reward=(classname=PhototaxisEvaluationFunction, sharing=team, mode=final)")
-    s = RobotSimulation(c, worlds=3)
+    s = RobotSimulation(c, num_envs=3)
     s.reset()
     for t in range(30):
-        _, r, done, info = s.step({"all": np.ones((3, 2, 2))})
-        if not done:
+        _, r, _, done, info = s.step({"all": np.ones((3, 2, 2))})
+        if not done.all():
             assert np.all(r["all"] == 0)
     assert np.allclose(r["all"], info["fitness"][:, None])
 
@@ -84,7 +84,7 @@ def test_rl_config_converts_evolution_experiments(example):
     c = load_config(example("forage.conf"))
     rc = rl_config(c)
     assert rc["--controllers"].classname() == "PolicyController"
-    s = RobotSimulation(c, worlds=2)
+    s = RobotSimulation(c, num_envs=2)
     evo = make_simulator(c, steps=1)
     assert s.n_inputs == evo.controller.network.n_inputs
     assert s.n_outputs == evo.controller.network.n_outputs
@@ -93,8 +93,8 @@ def test_rl_config_converts_evolution_experiments(example):
 def test_heterogeneous_evolution_with_network_policies():
     c = cfg(n=4, controllers="classname=PolicyController, groups=("
             "a=(robots=0-1, policy=(classname=NetworkPolicy, network=(classname=Perceptron))),"
-            "b=(robots=rest, policy=(classname=NetworkPolicy, network=(classname=MultilayerPerceptron, hiddennodes=3))))")
-    sim = make_simulator(c, seeds=[0, 1])
+            "b=(robots=rest, policy=(classname=NetworkPolicy, network=(classname=MultilayerPerceptron, hidden_nodes=3))))")
+    sim = make_simulator(c, seed=[0, 1])
     assert sim.controller.evolvable
     assert sim.genome_length == (4 + 1) * 2 + ((4 + 1) * 3 + (3 + 1) * 2)
     sim.set_genomes(np.random.default_rng(0).normal(size=(2, sim.genome_length)))

@@ -21,7 +21,7 @@ class IceRobot(DifferentialDriveRobot):
     def __init__(self, world, args):
         super().__init__(world, args)
         self.grip = args.float("grip", 0.1)                     # 1 is a normal floor
-        self.sliding = np.zeros((world.E, world.N, 2))          # metres per step
+        self.sliding = np.zeros((world.num_envs, world.num_robots, 2))          # metres per step
 
     def move(self):
         w = self.world
@@ -41,11 +41,11 @@ watch(on_ice)
 from pybotevolver.studio import evaluate, train
 
 normal, skater = train(experiment), train(on_ice)
-print("trained on a normal floor, on ice:", evaluate(on_ice, normal.genome).mean.__round__(3))
+print("trained on a normal floor, on ice:", evaluate(on_ice, normal.best_genome).mean.__round__(3))
 print("trained on ice, on ice:           ", evaluate(skater).mean.__round__(3))
 
 # %% [markdown]
 # **Change it**
 # - Make the floor slippery only in one half of the arena.
-# - For a real robot, put its size and speed in: `radius` in `--robots` and `maxspeed` in the `TwoWheelActuator`.
+# - For a real robot, put its size and speed in: `radius` in `--robots` and `max_speed` in the `TwoWheelActuator`.
 

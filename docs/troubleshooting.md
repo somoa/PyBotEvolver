@@ -15,7 +15,7 @@ Check the `id=` values, or use `inputs=auto, outputs=auto`.
 
 **`Found X weights, but need Y`**
 The genome does not fit the network. This happens when you change sensors, actuators or
-`hiddennodes` and then replay an old population, or when the weights in `weights=(...)`
+`hidden_nodes` and then replay an old population, or when the weights in `weights=(...)`
 were evolved for another setup. `pybotevolver info` shows the expected genome length.
 
 **Fitness stays at 0.**
@@ -33,7 +33,7 @@ Over SSH or on a headless machine there is no display. Save to a file instead wi
 Install `ffmpeg` and make sure it is on your PATH, or save a `.gif`.
 
 **Evolution uses too much memory or slows the computer down.**
-Use fewer workers (`--workers 4`) or a smaller `maxbatch` in `--executor`.
+Use fewer workers (`--workers 4`) or a smaller `max_batch` in `--executor`.
 
 **Windows: workers crash, or the script runs twice.**
 Wrap the script's code in `if __name__ == "__main__":`. See [Python API](python-api.md#windows-and-the-spawn-start-method).

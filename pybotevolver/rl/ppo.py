@@ -135,7 +135,7 @@ class MultiGroupPPO:
         self.verbose = verbose
         kw = dict(hidden=list(hidden), activation=activation, log_std=log_std, normalize=normalize,
                   learning_rate=learning_rate)
-        E = simulation.n_worlds
+        E = simulation.num_envs
         self.groups: Dict[str, _Group] = {
             name: _Group(name, E * simulation.group_size(name), simulation.n_inputs, simulation.n_outputs, kw)
             for name in simulation.learn}
@@ -152,7 +152,7 @@ class MultiGroupPPO:
     def _collect(self):
         sim, T = self.sim, self.n_steps
         if self._obs is None:
-            self._obs = sim.reset()
+            self._obs, _ = sim.reset()
         buf = {}
         for name, g in self.groups.items():
             n_in, n_out = sim.n_inputs, sim.n_outputs
@@ -175,8 +175,9 @@ class MultiGroupPPO:
                 buf[name]["obs"][t] = o
                 buf[name]["act"][t] = a.numpy()
                 buf[name]["mask"][t] = sim.active(name).reshape(-1)
-                actions[name] = np.clip(a.numpy(), -1, 1).reshape(sim.n_worlds, -1, sim.n_outputs)
-            obs, rew, done, info = sim.step(actions)
+                actions[name] = np.clip(a.numpy(), -1, 1).reshape(sim.num_envs, -1, sim.n_outputs)
+            obs, rew, _, truncations, info = sim.step(actions)
+            done = bool(truncations.all())
             for name, g in self.groups.items():
                 r = rew[name].reshape(-1)
                 alive = sim.active(name).reshape(-1)
@@ -189,7 +190,7 @@ class MultiGroupPPO:
             self.num_timesteps += sum(g.n_agents for g in self.groups.values())
             if done:
                 episodes.append(info)
-                obs = sim.reset()
+                obs, _ = sim.reset()
             self._obs = obs
         return buf, episodes
 

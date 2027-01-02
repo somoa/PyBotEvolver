@@ -414,7 +414,7 @@ def kind_is_plain(v) -> bool:
 def _about_experiment(cfg) -> str:
     try:
         r, e, s = cfg["--robots"], cfg["--environment"], cfg.get("--evaluation")
-        names = [f"{r.int('numberofrobots', 1)} × {r.classname()}", e.classname() or "EmptyEnvironment"]
+        names = [f"{r.int('num_robots', 1)} × {r.classname()}", e.classname() or "EmptyEnvironment"]
         return ", ".join(names + ([s.classname()] if s is not None else []))
     except Exception:
         return ""

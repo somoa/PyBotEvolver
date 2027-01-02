@@ -13,12 +13,12 @@ EXAMPLES = ["flocking", "dispersion", "collective_transport", "predator_prey"]
 
 
 def world(robots, environment, evaluation="EmptyEvaluationFunction", sensors="", seeds=(1,), controller="DummyController"):
-    cfg = parse_conf_string(f"""--robots classname=DifferentialDriveRobot, numberofrobots={robots}, sensors=({sensors}),
+    cfg = parse_conf_string(f"""--robots classname=DifferentialDriveRobot, num_robots={robots}, sensors=({sensors}),
             actuators=(TwoWheelActuator_1=(classname=TwoWheelActuator, id=1, noise=0))
         --controllers classname={controller}
         --environment classname={environment}
         --evaluation classname={evaluation}""")
-    sim = make_simulator(cfg, seeds=list(seeds))
+    sim = make_simulator(cfg, seed=list(seeds))
     ev = create_evaluation(sim, cfg["--evaluation"])
     sim.add_callback(ev)
     return sim, ev
@@ -58,8 +58,8 @@ def test_flocking_rewards_travelling_together(headings, wheels, gap, low, high):
     ev.trail = [sim.world.robot_pos.copy()]
     drive(sim, *wheels)
     sim.run()
-    f = ev.get_fitness()[0]
-    assert low - 1e-9 <= f <= high + 1e-9 and np.allclose(ev.get_robot_fitness().mean(-1), f)
+    f = ev.fitness()[0]
+    assert low - 1e-9 <= f <= high + 1e-9 and np.allclose(ev.robot_fitness().mean(-1), f)
 
 
 # ------------------------------------------------------------------------------- dispersion
@@ -67,14 +67,14 @@ def test_dispersion_scores_the_closest_neighbour():
     sim, ev = world(3, "EmptyEnvironment, steps=1", "DispersionEvaluationFunction, distance=1.1")
     sim.world.robot_pos[0] = [[0, 0], [0.6, 0], [5, 0]]
     ev.update(sim)
-    assert ev.get_robot_fitness()[0] == pytest.approx([0.5, 0.5, 1])
+    assert ev.robot_fitness()[0] == pytest.approx([0.5, 0.5, 1])
 
 
 def test_dispersion_with_link_needs_one_connected_swarm():
     sim, ev = world(4, "EmptyEnvironment, steps=1", "DispersionEvaluationFunction, distance=1, link=1.3")
     sim.world.robot_pos[0] = [[0, 0], [1.2, 0], [2.4, 0], [9, 0]]
     ev.update(sim)
-    assert ev.get_robot_fitness()[0] == pytest.approx([1, 1, 1, 0])
+    assert ev.robot_fitness()[0] == pytest.approx([1, 1, 1, 0])
 
 
 def test_largest_group_follows_chains():
@@ -87,7 +87,7 @@ def test_largest_group_follows_chains():
 
 
 # ------------------------------------------------------------------------------- transport
-TRANSPORT = "CollectiveTransportEnvironment, arena=1, width=4, height=4, robotsneeded=3, steps=600"
+TRANSPORT = "CollectiveTransportEnvironment, arena=1, width=4, height=4, robots_needed=3, steps=600"
 
 
 def test_transport_layouts_leave_room():
@@ -112,7 +112,7 @@ def test_the_object_needs_enough_robots(pushers, moves):
     drive(sim, np.arange(5) < pushers, np.arange(5) < pushers)
     sim.run(300)
     assert (w.prey_pos[0, 0, 0] > 0.3) == moves
-    assert (ev.get_fitness()[0] > 0.01) == moves
+    assert (ev.fitness()[0] > 0.01) == moves
     if not moves:
         assert np.allclose(w.prey_pos[0, 0], 0)
 
@@ -126,7 +126,7 @@ def test_transport_fitness_and_delivery():
     w.prey_pos[0, 0] = [0.9, 0]                                 # half of the 1 m to the edge of the target
     w.robot_pos[0, 0] = [0.9, 0.25]
     ev.update(sim)
-    assert ev.get_fitness()[0] == pytest.approx(0.5 + 0.1 * 0.5)
+    assert ev.fitness()[0] == pytest.approx(0.5 + 0.1 * 0.5)
     env.update()
     assert env.delivered[0] == 0
     w.prey_pos[0, 0] = [0.3, 0]
@@ -141,7 +141,7 @@ HUNT = "PredatorPreyEnvironment, predators=2, arena=1, width=4, height=4, steps=
 
 
 def test_teams_colours_and_team_sensors():
-    sim, _ = world(4, HUNT + ", preybehaviour=controller", seeds=range(50),
+    sim, _ = world(4, HUNT + ", prey_behaviour=controller", seeds=range(50),
                    sensors="A_1=(classname=TeamRobotSensor, team=own, range=2, id=1, angle=360),"
                            "B_2=(classname=TeamRobotSensor, team=other, range=2, id=2, angle=360)")
     w = sim.world
@@ -158,21 +158,21 @@ def test_teams_colours_and_team_sensors():
 @pytest.mark.parametrize("respawn", [0, 1])
 @pytest.mark.parametrize("catchers,at,caught", [(1, [0.11, 1.5], [1, 0]), (2, [0.11, 1.5], [0, 0]), (2, [0.11, -0.11], [.5, .5])])
 def test_catching(catchers, at, caught, respawn):
-    sim, ev = world(4, f"{HUNT}, preybehaviour=controller, catchers={catchers}, respawn={respawn}",
+    sim, ev = world(4, f"{HUNT}, prey_behaviour=controller, catchers={catchers}, respawn={respawn}",
                     "HuntingEvaluationFunction, approach=0")
     w, env = sim.world, sim.environment
     evade = create_evaluation(sim, load_args("classname=EvasionEvaluationFunction"))
     w.robot_pos[0] = [[at[0], 0], [at[1], 0], [0, 0], [-1.5, -1.5]]
     env.update()
     n = sum(caught)
-    assert env.catches[0].tolist() == caught + [n, 0] and env.caught[0] == n and ev.get_fitness()[0] == n
+    assert env.catches[0].tolist() == caught + [n, 0] and env.caught[0] == n and ev.fitness()[0] == n
     if n and respawn:
         assert w.robot_active.all() and np.linalg.norm(w.robot_pos[0, 2] - w.robot_pos[0, :2], axis=-1).min() >= 1
     elif n:
         assert w.robot_active[0].tolist() == [True, True, False, True]
     evade.update(sim)
     steps_lived = np.array([1 if w.robot_active[0, 2] else 0, 1]) / w.steps
-    assert evade.get_robot_fitness()[0] == pytest.approx([0, 0, steps_lived[0] - n, steps_lived[1]])
+    assert evade.robot_fitness()[0] == pytest.approx([0, 0, steps_lived[0] - n, steps_lived[1]])
 
 
 def load_args(text):
@@ -190,7 +190,7 @@ def test_prey_run_away_and_stay_inside():
 
 
 def test_prey_speed():
-    sim, _ = world(2, HUNT.replace("predators=2", "predators=1") + ", preybehaviour=controller, preyspeed=0.5")
+    sim, _ = world(2, HUNT.replace("predators=2", "predators=1") + ", prey_behaviour=controller, prey_speed=0.5")
     w = sim.world
     w.robot_pos[0], w.robot_ori[0] = [[-1, 1], [-1, -1]], 0
     drive(sim, 1, 1)
@@ -200,7 +200,7 @@ def test_prey_speed():
     assert w.robot_pos[0, :, 0] == pytest.approx([-0.5, -0.75], abs=1e-6)
 
 
-@pytest.mark.parametrize("bad", ["predators=0", "predators=4", "catchers=3", "preybehaviour=hide"])
+@pytest.mark.parametrize("bad", ["predators=0", "predators=4", "catchers=3", "prey_behaviour=hide"])
 def test_impossible_hunts_are_refused(bad):
     with pytest.raises(ValueError):
         world(4, HUNT.replace("predators=2", bad if bad.startswith("predators") else "predators=2, " + bad))
@@ -208,26 +208,26 @@ def test_impossible_hunts_are_refused(bad):
 
 def test_both_sides_learn_with_reinforcement_learning(example, tmp_path):
     pytest.importorskip("torch")
-    from pybotevolver.rl import train_rl
+    from pybotevolver import train
     cfg = load_config(example("predator_prey_rl.conf"), f"--output {tmp_path / 'run'} --environment +steps=40 "
-                      "--rl +timesteps=4000,worlds=4,ppo=(n_steps=20,batch_size=100)")
-    train_rl(cfg)
+                      "--rl +timesteps=4000,num_envs=4,ppo=(n_steps=20,batch_size=100)")
+    assert train(cfg, quiet=True).method == "rl"
     make_simulator(load_config(str(tmp_path / "run" / "_policy.conf"))).run()
 
 
 # ------------------------------------------------------------------------------- the whole task
 @pytest.mark.parametrize("name", EXAMPLES)
 def test_examples_evolve(name, example, tmp_path):
-    from pybotevolver import evolve
+    from pybotevolver import train
     cfg = load_config(example(f"{name}.conf"), f"--output {tmp_path / 'run'} --environment +steps=60 "
-                      "--population +size=10,generations=2,samples=2 --executor classname=SequentialTaskExecutor")
-    assert np.isfinite(evolve(cfg, quiet=True).best_fitness)
+                      "--population +size=10,generations=2,episodes=2 --executor classname=SequentialTaskExecutor")
+    assert np.isfinite(train(cfg, quiet=True).population.best_fitness)
 
 
 @pytest.mark.parametrize("name", EXAMPLES)
 def test_equal_seeds_give_equal_layouts(name, example):
     cfg = load_config(example(f"{name}.conf"))
-    a, b = make_simulator(cfg, seeds=[5, 6, 5]).world, make_simulator(cfg, seeds=[5]).world
+    a, b = make_simulator(cfg, seed=[5, 6, 5]).world, make_simulator(cfg, seed=5).world
     assert np.array_equal(a.robot_pos[0], a.robot_pos[2]) and np.array_equal(a.robot_pos[0], b.robot_pos[0])
     assert np.array_equal(a.prey_pos[0], b.prey_pos[0]) and not np.allclose(a.robot_pos[0], a.robot_pos[1])
 

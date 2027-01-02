@@ -10,11 +10,11 @@
 # `.copy()` keeps the first one as it is, so that you can compare the two.
 
 # %%
-print("robots:", experiment["--robots"].int("numberofrobots"))
+print("robots:", experiment["--robots"].int("num_robots"))
 print("arena:", experiment["--environment"].float("width"), "metres wide")
 
 bigger = experiment.copy()
-bigger["--robots"].set("numberofrobots", 12)
+bigger["--robots"].set("num_robots", 12)
 bigger["--environment"].set("width", 6)
 bigger["--environment"].set("height", 6)
 bigger["--environment"].set("steps", 600)        # a step lasts 0.1 s, so this is a minute
