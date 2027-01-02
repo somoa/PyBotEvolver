@@ -246,6 +246,161 @@ def test_thymio_program(tmp_path):
     assert c == {"motor.left.target": [422], "motor.right.target": [-211], "leds.top": [0, 16, 32]}
 
 
+class FakeThymio:
+    """The robot's side of the USB cable, following the Aseba protocol."""
+    VARIABLES = [("_id", 1), ("event.source", 1), ("button.center", 1), ("prox.horizontal", 7),
+                 ("prox.ground.delta", 2), ("motor.left.target", 1), ("motor.right.target", 1), ("leds.top", 3)]
+
+    def __init__(self, **values):
+        self.memory, self.out, self.orders, self.mute = [0] * 17, b"", [], False
+        for name, v in values.items():
+            self.set(name.replace("_", "."), v)
+
+    def place(self, name):
+        names = [n for n, _ in self.VARIABLES]
+        return sum(k for _, k in self.VARIABLES[:names.index(name)])
+
+    def set(self, name, values):
+        self.memory[self.place(name):self.place(name) + len(values)] = values
+
+    def reply(self, kind, data):
+        self.out += struct.pack("<3H", len(data), 42, kind) + data
+
+    def write(self, data):
+        length, sender, kind = struct.unpack_from("<3H", data)
+        assert len(data) == 6 + length and sender == 1
+        numbers = struct.unpack_from(f"<{length // 2}h", data, 6)
+        if self.mute:
+            return
+        if kind == 0xA011:    # list nodes
+            self.reply(0x900C, struct.pack("<H", 5))
+            return
+        if kind == 0xA00C:    # set variables
+            self.memory[numbers[1]:numbers[1] + len(numbers) - 2] = numbers[2:]
+            self.orders.append(numbers[1:])
+        assert numbers[0] == 42
+        if kind == 0xA010:    # describe yourself
+            self.reply(0x9000, b"\x09thymio-II" + struct.pack("<7H", 5, 1534, 32, 620, len(self.VARIABLES), 1, 0))
+            for name, k in self.VARIABLES:
+                self.reply(0x9001, struct.pack("<HB", k, len(name)) + name.encode())
+            self.reply(0x9002, b"\x04prox\x01x")
+        elif kind == 0xA00B:  # get variables
+            self.reply(0x0007, struct.pack("<h", 3))  # an event of a program on the robot comes in between
+            self.reply(0x9005, struct.pack(f"<H{numbers[2]}h", numbers[1],
+                                           *self.memory[numbers[1]:numbers[1] + numbers[2]]))
+
+    def read(self, n):
+        data, self.out = self.out[:n], self.out[n:]
+        return data
+
+
+def thymio_program(tmp_path, actuators=COLOUR):
+    cfg = config(THYMIO, actuators=actuators)
+    path, = export_controller(cfg, genome(cfg), format="python", output=str(tmp_path / "t.py"))
+    return path, load(path)
+
+
+def test_thymio_over_usb(tmp_path, capsys):
+    _, m = thymio_program(tmp_path)
+    m.ROBOT["dt"] = 0.01
+    readings = [0, 0, 4600, 1300, 0, 0, 0], [-3, 900]  # the ground sensors can read just below zero
+    port = FakeThymio(prox_horizontal=readings[0], prox_ground_delta=readings[1])
+    thymio = m.ThymioUSB(port)
+    assert thymio["prox.horizontal"] == readings[0] and thymio["prox.ground.delta"] == readings[1]
+    steps, _ = m.run_usb(m.ROBOT, thymio, seconds=0.05)
+    assert steps == len(port.orders) // 3
+    left, right = port.place("motor.left.target"), port.place("motor.right.target")
+    expected = m.commands(m.ROBOT, m.Network(m.ROBOT["network"]).step(m.network_inputs(m.ROBOT, *readings)))
+    assert port.orders[:3] == [(left, *expected["motor.left.target"]), (right, *expected["motor.right.target"]),
+                               (port.place("leds.top"), *expected["leds.top"])]
+    assert len(port.orders) > 6 and port.orders[-2:] == [(left, 0), (right, 0)]  # stops at the end
+    port.orders.clear()
+    m.run_usb(m.ROBOT, thymio, seconds=0.03, only_sensors=True)
+    assert port.orders == [(left, 0), (right, 0)] and "network inputs" in capsys.readouterr().out
+
+
+def test_thymio_over_usb_waits_for_the_button(tmp_path):
+    _, m = thymio_program(tmp_path)
+    port, stopping = FakeThymio(), []
+    thymio = m.ThymioUSB(port)
+    waited = []
+
+    def sleep(seconds, sleep=m.time.sleep):
+        waited.append(len(port.orders))
+        if len(waited) == 3:
+            port.set("button.center", [1])
+        if len(waited) == 5:
+            stopping.append(True)
+    m.time = type("Time", (), dict(monotonic=m.time.monotonic, sleep=staticmethod(sleep)))
+    m.run_usb(m.ROBOT, thymio, button=True, stopping=stopping)
+    assert waited[:4] == [0, 0, 0, 3]  # no orders before the button, one set of three per step after it
+
+
+def test_thymio_over_usb_counts_late_steps(tmp_path):
+    _, m = thymio_program(tmp_path)
+    m.ROBOT["dt"] = 0.05
+    port = FakeThymio()
+    thymio, commands, calls = m.ThymioUSB(port), m.commands, []
+
+    def slow(*a, sleep=m.time.sleep):
+        calls.append(a)
+        sleep(0.12 if len(calls) == 2 else 0)
+        return commands(*a)
+    m.commands = slow
+    steps, late = m.run_usb(m.ROBOT, thymio, seconds=0.4)
+    assert steps == len(calls) and late == 1
+
+
+def test_thymio_over_usb_silence_is_reported(tmp_path):
+    _, m = thymio_program(tmp_path)
+    port = FakeThymio()
+    port.mute = True
+    with pytest.raises(IOError, match="does not answer"):
+        m.ThymioUSB(port)
+    port.mute = False
+    thymio = m.ThymioUSB(port)
+    port.out, port.mute = b"", True  # the cable comes loose
+    with pytest.raises(IOError, match="does not answer"):
+        m.run_usb(m.ROBOT, thymio, seconds=1)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a pseudo terminal")
+@pytest.mark.parametrize("sig", ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_thymio_over_usb_stops_when_told(tmp_path, sig):
+    """The whole program as a user runs it, on a serial port with an imitated robot behind it."""
+    pytest.importorskip("serial")
+    import os
+    import pty
+    import select
+    import signal
+    import time
+    import tty
+    path, m = thymio_program(tmp_path)
+    robot, end = pty.openpty()
+    tty.setraw(end)
+    port, data, sent = FakeThymio(prox_horizontal=[0, 0, 3000, 0, 0, 0, 0]), b"", False
+    program = subprocess.Popen([sys.executable, "-I", path, "--usb", os.ttyname(end)], stdout=subprocess.PIPE, text=True)
+    give_up = time.monotonic() + 20
+    try:
+        while program.poll() is None and time.monotonic() < give_up:
+            if select.select([robot], [], [], 0.05)[0]:
+                data += os.read(robot, 1000)
+            while len(data) >= 6 and len(data) >= 6 + data[0] + 256 * data[1]:
+                n = 6 + data[0] + 256 * data[1]
+                port.write(data[:n])
+                data = data[n:]
+            os.write(robot, port.read(len(port.out)))
+            if len(port.orders) > 6 and not sent:
+                sent = True
+                program.send_signal(getattr(signal, sig))
+        assert program.poll() == 0 and program.stdout.read().endswith("late.\nStopped.\n")
+    finally:
+        program.kill()
+        os.close(robot)
+        os.close(end)
+    assert [v for _, v in port.orders[-2:]] == [0, 0] and any(any(o[1:]) for o in port.orders)
+
+
 class FakeEPuck2:
     """The e-puck2 side of the serial link, following Asercom2.c of the robot's firmware."""
 
