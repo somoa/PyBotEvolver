@@ -128,6 +128,53 @@ python thymio2_controller.py               # Ctrl+C stops the robot
 Thymio Suite must be open, with the robot connected. The program needs nothing from PyBotEvolver, so you can
 copy it to another computer.
 
+With `--usb` the program talks to the robot directly over the USB cable. Close Thymio Suite first, because only one
+program can use the cable at a time:
+
+```bash
+pip install pyserial
+python thymio2_controller.py --usb --sensors
+python thymio2_controller.py --usb --seconds 60
+```
+
+| Option | Meaning |
+|---|---|
+| `--usb [PORT]` | Connect directly. The port is only needed when other USB devices are connected too, for example `--usb /dev/ttyACM0` |
+| `--button` | With `--usb`: wait for the centre button before starting |
+| `--seconds S` | Stop after this long |
+| `--sensors` | Only show the sensor values. The robot does not move. |
+
+### With a Raspberry Pi on the robot
+
+A small computer on its back makes any Thymio II wireless. It runs policies from deep RL and networks that are too
+large for the robot itself, and several robots can work as a swarm.
+
+You need a Raspberry Pi Zero 2 W (or a larger one) with Raspberry Pi OS and Wi-Fi, a power bank, and a cable from the
+Pi's USB data port to the Thymio. On the Zero 2 W that is the inner of the two micro-USB ports, marked *USB*. Its cable
+must be an OTG cable. Then, with a Pi called `thymio1`:
+
+```bash
+ssh pi@thymio1.local "sudo apt install -y python3-serial"        # once
+scp thymio2_controller.py pi@thymio1.local:
+ssh pi@thymio1.local "python3 thymio2_controller.py --usb --seconds 60"
+```
+
+To start several robots together from a Mac or Linux computer:
+
+```bash
+for i in 1 2 3 4 5 6; do
+    ssh pi@thymio$i.local "python3 thymio2_controller.py --usb --seconds 60" &
+done
+wait
+```
+
+!!! warning "Always give `--seconds`"
+    The Pi keeps driving the robot when the Wi-Fi connection is lost, and if the Pi itself loses power, the Thymio may keep
+    the last speed it was given. Stay close enough to pick it up.
+
+The extra weight can make the robot slower, and the cable can hide the rear sensors. Check both with the Pi mounted
+([how](#if-the-robot-behaves-differently)).
+
 ## e-puck2
 
 ### From a computer
@@ -190,6 +237,7 @@ If the sensors are right and the behaviour is not, train again with a higher `--
 |---|---|---|
 | Thymio, `aseba` | Compiled with the real Aseba compiler and run in the real Aseba virtual machine with the Thymio's memory limits. Wheel commands stayed within 9 units (of 500) of the exact network. Six controllers also drove a Thymio in Enki, a different simulator, for 60 runs of one minute each: they explored, and got stuck in 3 of 360 runs. | A physical Thymio. The time one step takes on its processor. |
 | Thymio, `python` | Driven through tdmclient's dummy robot, including the stop on Ctrl+C | A physical Thymio |
+| Thymio, `python --usb` | Driven against an imitation of the robot's side of the USB cable, written from the Aseba protocol, including the stop on Ctrl+C | A physical Thymio, a Raspberry Pi |
 | e-puck2, `python` | Driven against an imitation of the robot's serial protocol, written from its source code | A physical e-puck2, USB and Bluetooth |
 | e-puck2, `c` | Compiled and linked with GCtronic's library. The network gives the same numbers as the simulator. | The program was never run |
 

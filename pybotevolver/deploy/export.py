@@ -162,7 +162,7 @@ def python_program(robot: Dict, title: str) -> str:
     from . import runtime
     driver = thymio2_driver if robot["robot"] == "thymio2" else epuck2_driver
     parts = [_module_text(runtime), _module_text(driver)]
-    needs = "tdmclient" if robot["robot"] == "thymio2" else "pyserial"
+    needs = "tdmclient (or pyserial, to use --usb)" if robot["robot"] == "thymio2" else "pyserial"
     imports, bodies = set(), []
     for text in parts:
         text = re.sub(r'\A""".*?"""\n', "", text, flags=re.S)
