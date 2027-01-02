@@ -118,10 +118,12 @@ def show(x, prox, ground):
 
 
 def run_usb(robot, thymio, seconds=0, only_sensors=False, button=False, stopping=()):
-    """Runs the controller until ``stopping`` is no longer empty, or for some seconds."""
+    """Runs the controller until ``stopping`` is no longer empty, or for some seconds. Returns how many
+    steps it made, and how many of them took longer than a step may take."""
     network = Network(robot["network"])
     while button and not stopping and not thymio["button.center"][0]:
         time.sleep(0.05)
+    steps = late = 0
     start = due = time.monotonic()
     try:
         while not stopping and (not seconds or time.monotonic() - start < seconds):
@@ -132,11 +134,14 @@ def run_usb(robot, thymio, seconds=0, only_sensors=False, button=False, stopping
             else:
                 for name, values in commands(robot, network.step(x)).items():
                     thymio[name] = values
-            due = max(due + robot["dt"], time.monotonic())
+            steps, now = steps + 1, time.monotonic()
+            late += now > due + robot["dt"]
+            due = max(due + robot["dt"], now)
             time.sleep(max(0.0, due - time.monotonic()))
     finally:
         thymio["motor.left.target"] = [0]
         thymio["motor.right.target"] = [0]
+    return steps, late
 
 
 def main(robot, argv=None):
@@ -162,7 +167,9 @@ def main(robot, argv=None):
             port.reset_input_buffer()
             thymio = ThymioUSB(port)
             print("Press the centre button to start." if a.button else "Running. Press Ctrl+C to stop.", flush=True)
-            run_usb(robot, thymio, a.seconds, a.sensors, a.button, stopping)
+            steps, late = run_usb(robot, thymio, a.seconds, a.sensors, a.button, stopping)
+        print("%d steps, %d of them late.%s" % (steps, late, " This computer or the cable is too slow for the controller."
+                                                if late > steps / 20 else ""))
         print("Stopped.")
         return
     from tdmclient import ClientAsync  # pip install tdmclient

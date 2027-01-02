@@ -307,7 +307,8 @@ def test_thymio_over_usb(tmp_path, capsys):
     port = FakeThymio(prox_horizontal=readings[0], prox_ground_delta=readings[1])
     thymio = m.ThymioUSB(port)
     assert thymio["prox.horizontal"] == readings[0] and thymio["prox.ground.delta"] == readings[1]
-    m.run_usb(m.ROBOT, thymio, seconds=0.05)
+    steps, _ = m.run_usb(m.ROBOT, thymio, seconds=0.05)
+    assert steps == len(port.orders) // 3
     left, right = port.place("motor.left.target"), port.place("motor.right.target")
     expected = m.commands(m.ROBOT, m.Network(m.ROBOT["network"]).step(m.network_inputs(m.ROBOT, *readings)))
     assert port.orders[:3] == [(left, *expected["motor.left.target"]), (right, *expected["motor.right.target"]),
@@ -333,6 +334,21 @@ def test_thymio_over_usb_waits_for_the_button(tmp_path):
     m.time = type("Time", (), dict(monotonic=m.time.monotonic, sleep=staticmethod(sleep)))
     m.run_usb(m.ROBOT, thymio, button=True, stopping=stopping)
     assert waited[:4] == [0, 0, 0, 3]  # no orders before the button, one set of three per step after it
+
+
+def test_thymio_over_usb_counts_late_steps(tmp_path):
+    _, m = thymio_program(tmp_path)
+    m.ROBOT["dt"] = 0.05
+    port = FakeThymio()
+    thymio, commands, calls = m.ThymioUSB(port), m.commands, []
+
+    def slow(*a, sleep=m.time.sleep):
+        calls.append(a)
+        sleep(0.12 if len(calls) == 2 else 0)
+        return commands(*a)
+    m.commands = slow
+    steps, late = m.run_usb(m.ROBOT, thymio, seconds=0.4)
+    assert steps == len(calls) and late == 1
 
 
 def test_thymio_over_usb_silence_is_reported(tmp_path):
@@ -377,7 +393,7 @@ def test_thymio_over_usb_stops_when_told(tmp_path, sig):
             if len(port.orders) > 6 and not sent:
                 sent = True
                 program.send_signal(getattr(signal, sig))
-        assert program.poll() == 0 and program.stdout.read().endswith("Stopped.\n")
+        assert program.poll() == 0 and program.stdout.read().endswith("late.\nStopped.\n")
     finally:
         program.kill()
         os.close(robot)

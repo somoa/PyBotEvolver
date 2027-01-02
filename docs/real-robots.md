@@ -149,9 +149,17 @@ python thymio2_controller.py --usb --seconds 60
 A small computer on its back makes any Thymio II wireless. It runs policies from deep RL and networks that are too
 large for the robot itself, and several robots can work as a swarm.
 
-You need a Raspberry Pi Zero 2 W (or a larger one) with Raspberry Pi OS and Wi-Fi, a power bank, and a cable from the
-Pi's USB data port to the Thymio. On the Zero 2 W that is the inner of the two micro-USB ports, marked *USB*. Its cable
-must be an OTG cable. Then, with a Pi called `thymio1`:
+You need a Raspberry Pi with Wi-Fi, a power bank, and a cable from the Pi's USB data port to the Thymio. These small
+models fit:
+
+| Model | Wi-Fi | System to install with Raspberry Pi Imager |
+|---|---|---|
+| Zero 2 W | Yes | Raspberry Pi OS Lite, 64-bit or 32-bit |
+| Zero W | Yes | Raspberry Pi OS Lite (Legacy, 32-bit). The 64-bit one does not start. |
+| Zero, without the W | No | Not suitable: a Wi-Fi stick would need its only data port |
+
+On all of them the data port is the micro-USB port marked *USB*, not *PWR*, and the cable must be an OTG cable. In
+Raspberry Pi Imager, set the robot's name (here `thymio1`), a user (here `pi`), the Wi-Fi and SSH. Then:
 
 ```bash
 ssh pi@thymio1.local "sudo apt install -y python3-serial"        # once
@@ -171,6 +179,9 @@ wait
 !!! warning "Always give `--seconds`"
     The Pi keeps driving the robot when the Wi-Fi connection is lost, and if the Pi itself loses power, the Thymio may keep
     the last speed it was given. Stay close enough to pick it up.
+
+At the end the program says how many steps were late. The Zero W is much slower than the Zero 2 W, but a policy with two
+layers of 64 neurons should still leave it time to spare. If more than a few steps are late, use a smaller network.
 
 The extra weight can make the robot slower, and the cable can hide the rear sensors. Check both with the Pi mounted
 ([how](#if-the-robot-behaves-differently)).
